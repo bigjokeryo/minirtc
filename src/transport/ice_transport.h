@@ -61,7 +61,8 @@ class IceTransport {
                            std::vector<int>& audio_payload_types,
                            StartingBitrates starting_bitrates = {},
                            bool disable_receiver_padding_probing = false,
-                           bool desktop_realtime_rate_control = true);
+                           bool desktop_realtime_rate_control = true,
+                           TransportTuning transport_tuning = {});
 
   void SetDirectPolicy(const DirectIcePolicy& policy,
                        std::function<void(MiniRtcDirectError)> error) {
@@ -222,6 +223,7 @@ class IceTransport {
   StartingBitrates starting_bitrates_;
   bool disable_receiver_padding_probing_ = false;
   bool desktop_realtime_rate_control_ = true;
+  TransportTuning transport_tuning_;
   bool native_video_output_ = false;
   bool use_trickle_ice_ = true;
   bool use_reliable_ice_ = false;

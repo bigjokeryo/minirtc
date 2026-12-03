@@ -200,11 +200,26 @@ int PeerConnection::Init(PeerConnectionParams params) {
 
   StartingBitrates starting_bitrates;
   bool disable_receiver_padding_probing = false;
+  TransportTuning transport_tuning;
   if (params.use_cfg_file) {
     INIReader reader(params.cfg_path);
     const StartingBitrates defaults;
     disable_receiver_padding_probing = reader.GetBoolean(
         "bandwidth", "disable_receiver_padding_probing", false);
+    transport_tuning.keyframe_interval_frames = static_cast<int>(
+        reader.GetInteger("transport", "keyframe_interval_frames", 0));
+    transport_tuning.nack_max_retries =
+        static_cast<int>(reader.GetInteger("transport", "nack_max_retries", 0));
+    transport_tuning.frame_assembly_timeout_ms = static_cast<int>(
+        reader.GetInteger("transport", "frame_assembly_timeout_ms", 0));
+    transport_tuning.soft_recovery_deadline_ms = static_cast<int>(
+        reader.GetInteger("transport", "soft_recovery_deadline_ms", 0));
+    transport_tuning.hard_recovery_deadline_ms = static_cast<int>(
+        reader.GetInteger("transport", "hard_recovery_deadline_ms", 0));
+    transport_tuning.pacer_burst_interval_ms = static_cast<int>(
+        reader.GetInteger("transport", "pacer_burst_interval_ms", 0));
+    transport_tuning.pacer_queue_time_limit_ms = static_cast<int>(
+        reader.GetInteger("transport", "pacer_queue_time_limit_ms", 0));
     starting_bitrates.direct_bps = StartingBitrates::Parse(
         reader.Get("bandwidth", "direct_start_bitrate_bps", ""),
         defaults.direct_bps);
@@ -257,6 +272,7 @@ int PeerConnection::Init(PeerConnectionParams params) {
     starting_bitrates = StartingBitrates::Normalize(
         params.direct_start_bitrate_bps, params.relay_start_bitrate_bps);
     disable_receiver_padding_probing = params.disable_receiver_padding_probing;
+    transport_tuning = params.transport_tuning;
     connection_info_.desktop_realtime_rate_control =
         params.desktop_encoding_mode == MiniRtcDesktopEncodingMode::LowLoad;
     cfg_signal_server_ip_ = params.signal_server_ip;
@@ -298,6 +314,7 @@ int PeerConnection::Init(PeerConnectionParams params) {
   connection_info_.starting_bitrates = starting_bitrates;
   connection_info_.disable_receiver_padding_probing =
       disable_receiver_padding_probing;
+  connection_info_.transport_tuning = transport_tuning;
   connection_info_.hardware_acceleration = hardware_acceleration_;
   connection_info_.native_video_output = native_video_output_;
   connection_info_.trickle_ice = trickle_ice_;

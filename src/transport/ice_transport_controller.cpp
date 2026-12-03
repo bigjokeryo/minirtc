@@ -45,6 +45,23 @@ constexpr int64_t kQueueDelayWindowMs = 1000;
 constexpr int kMaxDecodeBacklog = 2;
 constexpr int64_t kVideoCodecRetryIntervalMs = 1000;
 constexpr int64_t kRelayPacerBurstIntervalMs = 5;
+
+// Both pacer knobs are operational overrides: zero keeps the historical
+// heuristic for the current content type and path.
+int64_t PacerBurstIntervalMs(const TransportTuning& tuning, bool relay) {
+  if (tuning.pacer_burst_interval_ms > 0) {
+    return tuning.pacer_burst_interval_ms;
+  }
+  return relay ? kRelayPacerBurstIntervalMs : 40;
+}
+
+int64_t PacerQueueTimeLimitMs(const TransportTuning& tuning,
+                              bool screen_content) {
+  if (tuning.pacer_queue_time_limit_ms > 0) {
+    return tuning.pacer_queue_time_limit_ms;
+  }
+  return screen_content ? kDesktopPacerQueueLimitMs : 2000;
+}
 // Limit regular keyframe bytes independently of the pacer's queue draining.
 constexpr int64_t kDesktopKeyFrameBudgetMs = 180;
 // Startup and minimum-resolution recovery may borrow queue time. Admission pauses
@@ -73,7 +90,7 @@ IceTransportController::IceTransportController(
     MiniRtcVideoContentType video_content_type,
     MiniRtcVideoDegradationPreference video_degradation_preference,
     StartingBitrates starting_bitrates, bool disable_receiver_padding_probing,
-    bool desktop_realtime_rate_control)
+    bool desktop_realtime_rate_control, TransportTuning transport_tuning)
     : clock_(clock),
       ice_agent_(ice_agent),
       enable_srtp_(enable_srtp),
@@ -89,11 +106,15 @@ IceTransportController::IceTransportController(
       congestion_window_size_(DataSize::PlusInfinity()) {
   starting_bitrates_ = starting_bitrates;
   disable_receiver_padding_probing_ = disable_receiver_padding_probing;
+  transport_tuning_ = transport_tuning;
   media_config_.desktop_realtime_rate_control = desktop_realtime_rate_control;
   media_config_.max_frame_rate = NormalizeVideoFrameRate(video_frame_rate);
   media_config_.video_content_type = video_content_type;
   media_config_.video_degradation_preference =
       video_degradation_preference;
+  if (transport_tuning_.keyframe_interval_frames > 0) {
+    media_config_.key_frame_interval = transport_tuning_.keyframe_interval_frames;
+  }
 }
 
 IceTransportController::~IceTransportController() {
@@ -200,11 +221,10 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
       disable_receiver_padding_probing_);
   paced_sender_->SetPacingRates(DataRate::BitsPerSec(300000), DataRate::Zero());
   paced_sender_->SetSendBurstInterval(TimeDelta::Millis(
-      relay_path_state == 1 ? kRelayPacerBurstIntervalMs : 40));
-  paced_sender_->SetQueueTimeLimit(TimeDelta::Millis(
-      media_config_.video_content_type == MiniRtcVideoContentType::ScreenContent
-          ? kDesktopPacerQueueLimitMs
-          : 2000));
+      PacerBurstIntervalMs(transport_tuning_, relay_path_state == 1)));
+  paced_sender_->SetQueueTimeLimit(TimeDelta::Millis(PacerQueueTimeLimitMs(
+      transport_tuning_,
+      media_config_.video_content_type == MiniRtcVideoContentType::ScreenContent)));
   paced_sender_->SetAllowProbeWithoutMediaPacket(false);
   std::weak_ptr<IceTransportController> weak_this = shared_from_this();
   paced_sender_->SetProbeAbortedCallback(
@@ -691,6 +711,7 @@ uint32_t IceTransportController::AddVideoReceiveChannel(
              self->clock_->CurrentTimeMs() - backlog->last_submission_ms >=
                  video_recovery::kDecodeOutputTimeoutMs;
     });
+    video_channel->SetTransportTuning(transport_tuning_);
     context->transceiver = std::move(video_channel);
   }
 
@@ -2601,7 +2622,7 @@ void IceTransportController::SetRelayPath(bool relay_path) {
     if (paced_sender_) {
       paced_sender_->PauseProbingUntil(now);
       paced_sender_->SetSendBurstInterval(TimeDelta::Millis(
-          relay_path ? kRelayPacerBurstIntervalMs : 40));
+          PacerBurstIntervalMs(transport_tuning_, relay_path)));
     }
     PostUpdates(controller_->SetRelayPath(relay_path, now, true));
   });

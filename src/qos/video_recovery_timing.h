@@ -35,7 +35,14 @@ constexpr int NackRetryRttMultiplier(bool has_rtt_sample,
   return 1 << backoff_shift;
 }
 
-constexpr int64_t SoftFrameRecoveryDeadlineMs(int64_t rtt_ms) {
+// `override_ms > 0` replaces the RTT-derived formula.  The override exists so
+// the desktop client can run an A/B measurement without recompiling MiniRTC;
+// a caller that leaves it at 0 keeps the heuristic.
+constexpr int64_t SoftFrameRecoveryDeadlineMs(int64_t rtt_ms,
+                                              int64_t override_ms = 0) {
+  if (override_ms > 0) {
+    return override_ms;
+  }
   return std::clamp<int64_t>(2 * rtt_ms + 30, 100, 500);
 }
 
@@ -48,11 +55,19 @@ constexpr int64_t SoftFirConfirmationDelayMs(int64_t rtt_ms) {
   return std::clamp<int64_t>(rtt_ms, 75, 150);
 }
 
-constexpr int64_t HardFrameRecoveryDeadlineMs(int64_t rtt_ms) {
+constexpr int64_t HardFrameRecoveryDeadlineMs(int64_t rtt_ms,
+                                              int64_t override_ms = 0) {
   // The measured-RTT retry schedule sends at approximately 0x, 1x, 2x and 4x
   // RTT.  Reserve one more RTT plus processing margin for the final RTX to
   // return before abandoning the frame.  The previous 4x+80 deadline could
   // expire before that last recovery response arrived.
+  //
+  // `override_ms` replaces the formula when positive.  Lowering it without
+  // lowering the retry schedule only turns a late repair into an extra key
+  // frame request, so the two have to be tuned together.
+  if (override_ms > 0) {
+    return override_ms;
+  }
   return std::clamp<int64_t>(5 * rtt_ms + 80, 350, 1000);
 }
 

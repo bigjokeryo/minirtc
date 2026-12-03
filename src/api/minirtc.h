@@ -606,6 +606,35 @@ typedef struct {
   /// Applies to desktop encoding. MiniRtcParams{} selects LowLoad.
   /// INI mode reads [video encoding] disable_desktop_realtime_rate_control.
   MiniRtcDesktopEncodingMode desktop_encoding_mode;
+  /// Optional operational overrides for the transport-side latency knobs that
+  /// used to be compile-time constants. Zero keeps the built-in heuristic, so
+  /// leaving every field at zero reproduces the historical behaviour. They
+  /// exist so a client can run an A/B measurement on a live build instead of
+  /// maintaining its own fork of MiniRTC.
+  ///
+  /// - keyframe_interval_frames: encoder key-frame period in frames (0 ->
+  ///   MINIRTC_KEY_FRAME_INTERVAL, a purely defensive 3000-frame refresh).
+  ///   Lowering it trades bitrate for faster recovery from a lost reference.
+  /// - nack_max_retries: retransmission attempts per missing packet before it
+  ///   is abandoned (0 -> 100).
+  /// - frame_assembly_timeout_ms: hard cap on frame assembly time (0 -> 1500).
+  /// - soft_recovery_deadline_ms / hard_recovery_deadline_ms: frame recovery
+  ///   deadlines (0 -> RTT-derived). The soft one only escalates NACK/FIR; the
+  ///   hard one decides when the frame is abandoned and the receiver waits for
+  ///   a key frame, so tuning one without the other has no effect.
+  /// - pacer_burst_interval_ms: pacer burst interval (0 -> 5 ms relay, 40 ms
+  ///   direct).
+  /// - pacer_queue_time_limit_ms: how long a packet may wait in the pacer
+  ///   before it is dropped (0 -> 100 ms screen content, 2000 ms otherwise).
+  ///
+  /// INI mode reads the same seven keys from the [transport] section.
+  int keyframe_interval_frames;
+  int nack_max_retries;
+  int frame_assembly_timeout_ms;
+  int soft_recovery_deadline_ms;
+  int hard_recovery_deadline_ms;
+  int pacer_burst_interval_ms;
+  int pacer_queue_time_limit_ms;
 } MiniRtcParams;
 
 /// Parameters updated together by MiniRtcUpdateConnectionParams.

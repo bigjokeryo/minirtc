@@ -36,6 +36,7 @@ void VideoChannelReceive::Initialize(rtp::PAYLOAD_TYPE payload_type) {
         on_receive_complete_frame_(std::move(received_frame));
       });
   rtp_video_receiver_->SetFrameAdmissionFunc(frame_admission_);
+  rtp_video_receiver_->SetTransportTuning(transport_tuning_);
 
   rtp_video_receiver_->SetSendDataFunc([this](const char* data,
                                               size_t size) -> int {
@@ -71,6 +72,13 @@ void VideoChannelReceive::SetFrameAdmissionFunc(
   frame_admission_ = std::move(frame_admission);
   if (rtp_video_receiver_) {
     rtp_video_receiver_->SetFrameAdmissionFunc(frame_admission_);
+  }
+}
+
+void VideoChannelReceive::SetTransportTuning(const TransportTuning& tuning) {
+  transport_tuning_ = tuning;
+  if (rtp_video_receiver_) {
+    rtp_video_receiver_->SetTransportTuning(transport_tuning_);
   }
 }
 

@@ -76,6 +76,20 @@ MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(const MiniRtcParams* params,
     peer_ptr->pc_params.relay_start_bitrate_bps = params->relay_start_bitrate_bps;
     peer_ptr->pc_params.disable_receiver_padding_probing =
         params->disable_receiver_padding_probing;
+    peer_ptr->pc_params.transport_tuning.keyframe_interval_frames =
+        params->keyframe_interval_frames;
+    peer_ptr->pc_params.transport_tuning.nack_max_retries =
+        params->nack_max_retries;
+    peer_ptr->pc_params.transport_tuning.frame_assembly_timeout_ms =
+        params->frame_assembly_timeout_ms;
+    peer_ptr->pc_params.transport_tuning.soft_recovery_deadline_ms =
+        params->soft_recovery_deadline_ms;
+    peer_ptr->pc_params.transport_tuning.hard_recovery_deadline_ms =
+        params->hard_recovery_deadline_ms;
+    peer_ptr->pc_params.transport_tuning.pacer_burst_interval_ms =
+        params->pacer_burst_interval_ms;
+    peer_ptr->pc_params.transport_tuning.pacer_queue_time_limit_ms =
+        params->pacer_queue_time_limit_ms;
   }
   peer_ptr->pc_params.on_receive_video_buffer = params->on_receive_video_buffer;
   peer_ptr->pc_params.on_receive_audio_buffer = params->on_receive_audio_buffer;

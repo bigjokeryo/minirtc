@@ -62,6 +62,9 @@ class NackRequester {
   bool HasRttSample() const { return has_rtt_sample_; }
   void UpdateRtt(int64_t rtt_ms);
   void ClearUpTo(uint16_t seq_num);
+  // Overrides the default retransmission budget (kMaxNackRetries).  Values
+  // below 1 keep the default.
+  void SetMaxRetries(int max_retries);
 
  private:
   void AddPacketsToNack(uint16_t seq_num_start, uint16_t seq_num_end);
@@ -83,6 +86,7 @@ class NackRequester {
   bool has_rtt_sample_;
   bool keyframe_request_pending_;
   uint16_t newest_seq_num_;
+  int max_retries_;
 };
 }  // namespace minirtc
 

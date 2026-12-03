@@ -39,6 +39,7 @@
 #include "task_queue.h"
 #include "task_queue_lock_free.h"
 #include "transport_feedback_adapter.h"
+#include "transport_tuning.h"
 #include "video_channel_receive.h"
 #include "video_channel_send.h"
 #include "video_decoder_factory.h"
@@ -70,7 +71,8 @@ class IceTransportController
                              video_degradation_preference,
                          StartingBitrates starting_bitrates = {},
                          bool disable_receiver_padding_probing = false,
-                         bool desktop_realtime_rate_control = true);
+                         bool desktop_realtime_rate_control = true,
+                         TransportTuning transport_tuning = {});
   ~IceTransportController();
 
  public:
@@ -588,6 +590,7 @@ class IceTransportController
   MediaCodecConfig media_config_;
   StartingBitrates starting_bitrates_;
   bool disable_receiver_padding_probing_ = false;
+  TransportTuning transport_tuning_;
 
   std::shared_ptr<std::function<void()>> first_video_frame_;
   OnReceiveVideo on_receive_video_ = nullptr;

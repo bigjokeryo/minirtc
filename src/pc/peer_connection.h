@@ -86,6 +86,7 @@ typedef struct {
   int relay_start_bitrate_bps;
   bool disable_receiver_padding_probing;
   MiniRtcDesktopEncodingMode desktop_encoding_mode;
+  TransportTuning transport_tuning;
 } PeerConnectionParams;
 
 class PeerConnection {

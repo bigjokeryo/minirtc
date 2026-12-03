@@ -47,6 +47,10 @@ class VideoChannelReceive : public MediaChannel {
   /// queued in that case. Settable before or after Initialize().
   void SetFrameAdmissionFunc(std::function<bool(bool is_keyframe)> frame_admission);
 
+  /// Forwards optional operational overrides to the RTP receiver. Settable
+  /// before or after Initialize(); the receiver is created there.
+  void SetTransportTuning(const TransportTuning &tuning);
+
   void OnSenderReport(const SenderReport &sender_report) override {
     if (rtp_video_receiver_) {
       rtp_video_receiver_->OnSenderReport(sender_report);
@@ -65,6 +69,7 @@ class VideoChannelReceive : public MediaChannel {
   std::function<bool(bool is_keyframe)> frame_admission_;
   std::function<void(std::unique_ptr<ReceivedFrame>)>
       on_receive_complete_frame_ = nullptr;
+  TransportTuning transport_tuning_;
 
  private:
   std::shared_ptr<SystemClock> clock_;

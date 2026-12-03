@@ -36,6 +36,7 @@
 #include "rtp_timestamp.h"
 #include "sender_report.h"
 #include "thread_base.h"
+#include "transport_tuning.h"
 
 namespace minirtc {
 using namespace webrtc;
@@ -49,6 +50,11 @@ class RtpVideoReceiver : public ThreadBase {
  public:
   void InsertRtpPacket(RtpPacket& rtp_packet);
   void SetFecEnabled(bool enabled);
+
+  // Applies optional operational overrides (see qos/transport_tuning.h).
+  // Safe to call before or after Start(); the NACK retry budget is forwarded
+  // to the requester as soon as it exists.
+  void SetTransportTuning(const TransportTuning& tuning);
 
   void SetSendDataFunc(std::function<int(const char*, size_t)> data_send_func);
 
@@ -135,6 +141,7 @@ class RtpVideoReceiver : public ThreadBase {
     int64_t hard_deadline_ms;
   };
   FrameRecoveryTiming GetFrameRecoveryTiming();
+  int64_t FrameAssemblyTimeoutMs() const;
   void MaybeLogRecoveryStats(bool force = false);
   void MaybeRetryKeyFrameRequest();
   bool IsReceivingKeyFrame();
@@ -275,6 +282,7 @@ class RtpVideoReceiver : public ThreadBase {
 
   std::unique_ptr<RtcpSender> rtcp_sender_;
   std::unique_ptr<NackRequester> nack_;
+  TransportTuning transport_tuning_;
 
   std::atomic<uint64_t> recovery_completed_frames_{0};
   std::atomic<uint64_t> recovery_discarded_frames_{0};

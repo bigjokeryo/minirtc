@@ -52,7 +52,8 @@ NackRequester::NackRequester(std::shared_ptr<Clock> clock)
       rtt_(kDefaultRtt),
       has_rtt_sample_(false),
       keyframe_request_pending_(false),
-      newest_seq_num_(0) {}
+      newest_seq_num_(0),
+      max_retries_(kMaxNackRetries) {}
 
 NackRequester::~NackRequester() {}
 
@@ -133,7 +134,7 @@ void NackRequester::OnNackBatchSent(
 
     ++it->second.retries;
     it->second.sent_at_time = sent_at;
-    if (it->second.retries >= kMaxNackRetries) {
+    if (it->second.retries >= max_retries_) {
       nack_list_.erase(it);
     }
   }
@@ -149,6 +150,10 @@ void NackRequester::ClearUpTo(uint16_t seq_num) {
   nack_list_.erase(nack_list_.begin(), nack_list_.upper_bound(seq_num));
   recovered_list_.erase(recovered_list_.begin(),
                         recovered_list_.upper_bound(seq_num));
+}
+
+void NackRequester::SetMaxRetries(int max_retries) {
+  max_retries_ = max_retries > 0 ? max_retries : kMaxNackRetries;
 }
 
 std::optional<Timestamp> NackRequester::FirstMissingTime(

@@ -9,6 +9,7 @@
 #include "log.h"
 #include "nack.h"
 #include "rtcp_sender.h"
+#include "transport_tuning.h"
 #include "video_recovery_timing.h"
 
 // #define SAVE_RTP_RECV_STREAM
@@ -870,10 +871,22 @@ void RtpVideoReceiver::ScheduleNextNackLocked() {
 
 RtpVideoReceiver::FrameRecoveryTiming
 RtpVideoReceiver::GetFrameRecoveryTiming() {
+  auto order = [](int64_t soft_deadline_ms, int64_t hard_deadline_ms) {
+    // A hard deadline shorter than the soft one would abandon a frame before
+    // the early NACK/FIR escalation has had a chance to run.
+    return hard_deadline_ms >= soft_deadline_ms ? hard_deadline_ms
+                                                : soft_deadline_ms;
+  };
+  const int64_t soft_override_ms =
+      static_cast<int64_t>(transport_tuning_.soft_recovery_deadline_ms);
+  const int64_t hard_override_ms =
+      static_cast<int64_t>(transport_tuning_.hard_recovery_deadline_ms);
   if (!RtxEnabled()) {
     // Without an RTX stream there is no repair path. Escalate promptly and
     // avoid holding complete newer frames behind an unrecoverable gap.
-    return {80, 0, 200};
+    const int64_t soft_deadline_ms = soft_override_ms > 0 ? soft_override_ms : 80;
+    const int64_t hard_deadline_ms = hard_override_ms > 0 ? hard_override_ms : 200;
+    return {soft_deadline_ms, 0, order(soft_deadline_ms, hard_deadline_ms)};
   }
   std::lock_guard<std::mutex> lock(nack_mtx_);
   if (!nack_ || !nack_->HasRttSample()) {
@@ -882,18 +895,33 @@ RtpVideoReceiver::GetFrameRecoveryTiming() {
     // newer frames in large bursts, inflating decoded FPS while the viewer saw
     // long freezes. Leave enough time for an initial RTX exchange, but request
     // a key frame promptly when no RTT sample is available yet.
-    return {200, 100, 600};
+    const int64_t soft_deadline_ms = soft_override_ms > 0 ? soft_override_ms : 200;
+    const int64_t hard_deadline_ms = hard_override_ms > 0 ? hard_override_ms : 600;
+    return {soft_deadline_ms, 100, order(soft_deadline_ms, hard_deadline_ms)};
   }
   const int64_t rtt_ms = std::max<int64_t>(nack_->RttMs(), 1);
   recovery_rtt_ms_.store(rtt_ms, std::memory_order_relaxed);
   const int64_t soft_deadline_ms =
-      video_recovery::SoftFrameRecoveryDeadlineMs(rtt_ms);
+      video_recovery::SoftFrameRecoveryDeadlineMs(rtt_ms, soft_override_ms);
   const int64_t soft_fir_confirmation_delay_ms =
       video_recovery::SoftFirConfirmationDelayMs(rtt_ms);
   const int64_t hard_deadline_ms =
-      video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms);
+      video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms, hard_override_ms);
   return {soft_deadline_ms, soft_fir_confirmation_delay_ms,
-          hard_deadline_ms};
+          order(soft_deadline_ms, hard_deadline_ms)};
+}
+
+int64_t RtpVideoReceiver::FrameAssemblyTimeoutMs() const {
+  return transport_tuning_.frame_assembly_timeout_ms > 0
+             ? static_cast<int64_t>(transport_tuning_.frame_assembly_timeout_ms)
+             : kMaxFrameAssemblyMs;
+}
+
+void RtpVideoReceiver::SetTransportTuning(const TransportTuning& tuning) {
+  transport_tuning_ = tuning;
+  if (nack_) {
+    nack_->SetMaxRetries(transport_tuning_.nack_max_retries);
+  }
 }
 
 void RtpVideoReceiver::OnRttUpdate(int64_t rtt_ms) {
@@ -1045,7 +1073,7 @@ bool RtpVideoReceiver::IsReceivingKeyFrame() {
   for (const auto& [_, frame] : pending_frames_) {
     if (frame.is_keyframe &&
         (frame.is_complete ||
-         (now_ms - frame.arrival_time <= kMaxFrameAssemblyMs &&
+         (now_ms - frame.arrival_time <= FrameAssemblyTimeoutMs() &&
           now_ms - frame.last_progress_time <= timing.soft_deadline_ms)))
       return true;
   }
@@ -1268,7 +1296,7 @@ bool RtpVideoReceiver::Process() {
         pending_frames_.erase(it);
       } else if (it->second.is_complete &&
                  (!has_blocking_nacks || (awaiting_keyframe_ && it->second.is_keyframe)) &&
-                 (it->second.is_keyframe || frame_age_ms <= kMaxFrameAssemblyMs)) {
+                 (it->second.is_keyframe || frame_age_ms <= FrameAssemblyTimeoutMs())) {
         if (frame_admission_ && !frame_admission_(it->second.is_keyframe)) {
           recovery_admission_stalls_.fetch_add(1, std::memory_order_relaxed);
           // Decoder admission has no readiness callback. Retry only while a
@@ -1293,7 +1321,7 @@ bool RtpVideoReceiver::Process() {
           completed_frame = std::move(it->second.frame);
           pending_frames_.erase(it);
         }
-      } else if (frame_age_ms > kMaxFrameAssemblyMs ||
+      } else if (frame_age_ms > FrameAssemblyTimeoutMs() ||
                  recovery_age_ms > recovery_timing.hard_deadline_ms) {
         recovery_timed_out = true;
       } else if (!it->second.recovery_escalated &&
@@ -1322,7 +1350,7 @@ bool RtpVideoReceiver::Process() {
           threshold = recovery_timing.soft_deadline_ms +
                       recovery_timing.soft_fir_confirmation_delay_ms;
         }
-        const auto delay = std::min(kMaxFrameAssemblyMs - frame_age_ms,
+        const auto delay = std::min(FrameAssemblyTimeoutMs() - frame_age_ms,
                                     threshold - recovery_age_ms);
         RequestProcess(
             std::chrono::milliseconds(std::max<int64_t>(1, delay + 1)));

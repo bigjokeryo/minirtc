@@ -17,6 +17,7 @@
 #include "bitrate_limits.h"
 #include "ice_server_config.h"
 #include "minirtc.h"
+#include "transport_tuning.h"
 
 namespace minirtc {
 
@@ -30,6 +31,7 @@ struct ConnectionInfo {
   StartingBitrates starting_bitrates;
   bool disable_receiver_padding_probing = false;
   bool desktop_realtime_rate_control = true;
+  TransportTuning transport_tuning;
   DirectIcePolicy direct_policy;
   std::function<void(MiniRtcDirectError)> direct_error;
   std::optional<IceServerConfiguration> ice_config;
