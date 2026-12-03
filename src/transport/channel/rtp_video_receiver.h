@@ -257,6 +257,10 @@ class RtpVideoReceiver : public ThreadBase {
   int64_t awaiting_started_ms_ = -1;
   std::array<uint64_t, 8> awaiting_buckets_{};
   uint64_t awaiting_samples_ = 0;
+  // Latency of the very first frame on a stream: wire arrival to the first
+  // frame handed to the decoder. Logged once, then never touched again.
+  std::atomic<int64_t> first_packet_ms_{0};
+  std::atomic<bool> first_frame_logged_{false};
   int64_t awaiting_max_ms_ = 0;
   int64_t awaiting_last_log_ms_ = 0;
   std::function<int(const char*, size_t)> data_send_func_ = nullptr;

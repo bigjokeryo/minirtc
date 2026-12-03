@@ -301,6 +301,10 @@ void RtpVideoReceiver::SetFecEnabled(bool enabled) {
 }
 
 void RtpVideoReceiver::InsertRtpPacket(RtpPacket& packet) {
+  if (first_packet_ms_.load(std::memory_order_relaxed) == 0) {
+    first_packet_ms_.store(clock_->CurrentTime().ms(),
+                           std::memory_order_relaxed);
+  }
   const bool repair = packet.PayloadType() == rtp::PAYLOAD_TYPE::RS_FEC;
   const bool obsolete_repair = repair && IsFrameTimestampObsolete(packet.Timestamp());
   FecSymbols recovered;
@@ -1568,6 +1572,16 @@ bool RtpVideoReceiver::Process() {
       OnCompleteRecoveryFrame(recovery_timestamp, completed_keyframe, now_ms,
                               recovery_request_generation);
       recovery_completed_frames_.fetch_add(1, std::memory_order_relaxed);
+      if (!first_frame_logged_.exchange(true, std::memory_order_relaxed)) {
+        const int64_t first_packet_ms =
+            first_packet_ms_.load(std::memory_order_relaxed);
+        if (first_packet_ms > 0 && now_ms >= first_packet_ms) {
+          LOG_INFO(
+              "First frame: wire_to_frame={}ms size={} keyframe={}",
+              now_ms - first_packet_ms, completed_frame->Size(),
+              completed_keyframe);
+        }
+      }
       if (on_receive_complete_frame_) {
         on_receive_complete_frame_(std::move(completed_frame));
       }
