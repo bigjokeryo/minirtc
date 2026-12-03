@@ -276,6 +276,14 @@ class IceTransport {
   bool local_gathering_done_sent_ = false;
   bool remote_gathering_done_ = false;
   std::atomic<NiceComponentState> state_{NICE_COMPONENT_STATE_DISCONNECTED};
+  // Attempt counters. A check attempt is a libnice recheck (state back to
+  // CHECKING after the path was usable); a selected-pair change is a switch to
+  // a different route. Together they tell "hole punching kept failing" apart
+  // from "relay was the only candidate offered".
+  std::atomic<int> ice_check_attempts_{0};
+  std::atomic<int> selected_pair_changes_{0};
+  std::atomic<int64_t> first_selected_pair_ms_{-1};
+  std::atomic<bool> path_usable_logged_{false};
   IceComponentStateTracker component_state_tracker_;
   std::function<void(bool)> on_selected_route_;
   std::mutex selected_pair_mutex_;

@@ -434,6 +434,11 @@ void IceTransport::OnIceStateChange(NiceAgent* agent, guint stream_id,
     if (availability_change ==
         IcePathAvailabilityChange::BecameAvailable) {
       ice_io_statistics_->Start();
+      if (!path_usable_logged_.exchange(true)) {
+        LOG_INFO("ICE path usable: checks={} selected_pairs={}",
+                 ice_check_attempts_.load(),
+                 selected_pair_changes_.load());
+      }
       if (ice_transport_controller_) {
         ice_transport_controller_->UpdateNetworkAvaliablity(true);
       }
@@ -444,6 +449,9 @@ void IceTransport::OnIceStateChange(NiceAgent* agent, guint stream_id,
       }
     } else if (component_state_tracker_.IsUsable() &&
                state != NICE_COMPONENT_STATE_READY) {
+      if (state == NICE_COMPONENT_STATE_CONNECTING) {
+        ice_check_attempts_.fetch_add(1);
+      }
       LOG_INFO("ICE recheck entered [{}]; retaining established media path",
                nice_component_state_to_string(state));
     }
@@ -555,11 +563,17 @@ void IceTransport::OnNewSelectedPair(NiceAgent* agent, guint stream_id,
     LOG_WARN("Selected ICE pair is not available yet");
     return;
   }
-  LOG_INFO("Selected ICE path: local={}/{} remote={}/{}",
+  const int attempt = selected_pair_changes_.fetch_add(1) + 1;
+  const int64_t pair_ms = clock_->CurrentTimeMs();
+  if (first_selected_pair_ms_.load() < 0) {
+    first_selected_pair_ms_.store(pair_ms);
+  }
+  LOG_INFO("Selected ICE path: local={}/{} remote={}/{} attempt={} since_start={}ms",
            CandidateTypeName(local->type),
            CandidateTransportName(local->transport),
            CandidateTypeName(remote->type),
-           CandidateTransportName(remote->transport));
+           CandidateTransportName(remote->transport), attempt,
+           pair_ms - first_selected_pair_ms_.load());
   const auto local_address = CandidateAddress(local->addr);
   const auto remote_address = CandidateAddress(remote->addr);
   LOG_DEBUG("Selected ICE addresses: local={} remote={}", local_address, remote_address);
