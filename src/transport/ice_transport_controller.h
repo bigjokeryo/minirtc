@@ -260,6 +260,10 @@ class IceTransportController
     int source_height = 0;  // aspect-ratio anchor for further adaptation
     std::optional<int64_t> last_active_time;
     std::optional<int64_t> last_capture_time;
+    // Cold-start cost: the first frame of the stream, captured once so a
+    // cold encoder can be told apart from steady-state encoding.
+    int64_t first_frame_submit_ms = 0;
+    int64_t first_frame_encoded_ms = 0;
     std::optional<int> desired_target_bitrate;
     std::optional<int> applied_target_bitrate;
     bool bitrate_update_queued = false;

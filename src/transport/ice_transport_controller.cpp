@@ -875,6 +875,9 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
 
   if (video_send_paused_) return 0;
   context->last_capture_time = clock_->CurrentTimeMs();
+  if (context->first_frame_submit_ms == 0) {
+    context->first_frame_submit_ms = *context->last_capture_time;
+  }
   // Encoder minimum rates must not defeat an exhausted transport allocation.
   if (context->desired_target_bitrate && *context->desired_target_bitrate <= 0)
     return 0;
@@ -1188,6 +1191,16 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
               std::shared_lock lock(self->stream_senders_mutex_);
               if (context->video_settings_generation != settings_generation)
                 return 0;
+            }
+            if (context->first_frame_submit_ms > 0 &&
+                context->first_frame_encoded_ms == 0) {
+              context->first_frame_encoded_ms = self->clock_->CurrentTimeMs();
+              LOG_INFO(
+                  "First frame: submit_to_encode={}ms keyframe={}",
+                  context->first_frame_encoded_ms -
+                      context->first_frame_submit_ms,
+                  encoded_frame.FrameType() ==
+                      VideoFrameType::kVideoFrameKey);
             }
             const bool measure_encode_delay = is_first_callback;
             is_first_callback = false;
