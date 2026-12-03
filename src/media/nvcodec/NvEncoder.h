@@ -277,6 +277,11 @@ class NvEncoder {
    */
   uint32_t GetEncoderBufferCount() const { return m_nEncoderBuffer; }
 
+  /* @brief Intra macroblock count of the most recently locked picture. */
+  uint32_t GetLastIntraMbCount() const { return m_lastIntraMbCount; }
+
+  uint32_t m_lastIntraMbCount = 0;
+
  protected:
   /**
    *  @brief  NvEncoder class constructor.

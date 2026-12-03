@@ -433,3 +433,22 @@ target("minirtc_recovery_epoch_test")
     add_deps("rtp")
     add_files("tests/rtp_packet/recovery_epoch_test.cpp")
     add_packages("spdlog")
+
+-- S3 spike: probe NVENC intra-refresh support with the production envelope.
+-- Not part of the default build.
+target("minirtc_nvenc_intra_refresh_spike")
+    set_default(false)
+    set_kind("binary")
+    add_deps("log", "frame", "common")
+    add_files("tests/nvenc/intra_refresh_spike.cpp",
+        "src/media/nvcodec/NvEncoder.cpp",
+        "src/media/nvcodec/nvcodec_api.cpp",
+        "src/media/nvcodec/nv_encoder_d3d11.cpp")
+    add_includedirs("src/media/nvcodec", "thirdparty/nvcodec/interface", "src", "src/frame", "src/api",
+        "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.3/include")
+    add_packages("spdlog")
+    if is_os("windows") then
+        add_syslinks("d3d11", "dxgi", "dxguid")
+        add_linkdirs("thirdparty/nvcodec/lib/x64")
+        add_links("nvencodeapi")
+    end

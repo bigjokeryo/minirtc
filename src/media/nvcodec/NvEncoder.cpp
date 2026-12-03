@@ -517,6 +517,7 @@ void NvEncoder::GetEncodedPacket(std::vector<NV_ENC_OUTPUT_PTR> &vOutputBuffer,
     }
     i++;
 
+    m_lastIntraMbCount = lockBitstreamData.intraMBCount;
     NVENC_API_CALL(m_nvenc.nvEncUnlockBitstream(
         m_hEncoder, lockBitstreamData.outputBitstream));
 
