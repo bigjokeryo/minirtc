@@ -629,8 +629,12 @@ typedef struct {
   /// - adaptive_recovery_retries: pick the NACK retry budget per path (3
   ///   attempts on a low-RTT, low-loss path, 4 when the RTT exceeds 150 ms or
   ///   the loss rate exceeds 5%). 0 -> off, `nack_max_retries` decides alone.
+  /// - recovery_epoch_extension: stamp the S1-B recovery epoch on key-frame
+  ///   packets as a two-byte RTP header extension (fixed id 32). 0 -> off, so
+  ///   packets stay byte-identical to an older peer. Only the H.264 packetizer
+  ///   emits it, and it is never combined with abs-send-time.
   ///
-  /// INI mode reads the same eight keys from the [transport] section.
+  /// INI mode reads the same nine keys from the [transport] section.
   int keyframe_interval_frames;
   int nack_max_retries;
   int frame_assembly_timeout_ms;
@@ -639,6 +643,7 @@ typedef struct {
   int pacer_burst_interval_ms;
   int pacer_queue_time_limit_ms;
   int adaptive_recovery_retries;
+  int recovery_epoch_extension;
 } MiniRtcParams;
 
 /// Parameters updated together by MiniRtcUpdateConnectionParams.

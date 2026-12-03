@@ -255,6 +255,10 @@ class RtpPacket {
   std::vector<Extension> Extensions() const { return extensions_; }
 
   bool GetAbsoluteSendTimestamp(uint32_t *abs_send_time) const;
+  // Recovery epoch carried by the two-byte-header extension (S1-B). Returns
+  // false when the packet has none, which is the only behaviour an older or
+  // non-participating sender can produce.
+  bool GetRecoveryEpoch(uint32_t *recovery_epoch) const;
   bool GetAbsoluteSendTimestamp(uint8_t extension_id,
                                 uint32_t *abs_send_time) const;
 

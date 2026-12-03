@@ -202,6 +202,16 @@ void RtpVideoReceiver::TrackPendingFramePacket(uint32_t timestamp,
   }
 }
 
+void RtpVideoReceiver::TrackFrameRecoveryEpoch(uint32_t timestamp,
+                                                const RtpPacket& packet) {
+  uint32_t recovery_epoch = 0;
+  if (!packet.GetRecoveryEpoch(&recovery_epoch)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(pending_frames_mtx_);
+  pending_frames_[timestamp].recovery_epoch = recovery_epoch;
+}
+
 bool RtpVideoReceiver::GetFrameSequenceRange(
     uint32_t timestamp, const char* codec_name,
     uint16_t* start_sequence_number, uint16_t* end_sequence_number,
@@ -559,6 +569,7 @@ void RtpVideoReceiver::ProcessH265RtpPacket(RtpPacket& packet) {
   const uint16_t seq = packet.SequenceNumber();
   const uint8_t nal_type = fu ? payload[2] & 63 : type;
   TrackPendingFramePacket(ts, seq, nal_type >= 16 && nal_type <= 21);
+  TrackFrameRecoveryEpoch(ts, packet);
   incomplete_h265_packets_[seq] = packet;
   if (type == 35) fua_start_sequence_numbers_[ts] = seq;
   if (packet.Marker()) fua_end_sequence_numbers_[ts] = seq;
@@ -656,6 +667,7 @@ bool RtpVideoReceiver::CheckIsH264FrameCompleted(RtpPacketH264& rtp_packet_h264,
       timestamp, seq,
       is_start && IsH264KeyFrame(rtp_packet_h264.Payload(),
                                  rtp_packet_h264.PayloadSize()));
+  TrackFrameRecoveryEpoch(timestamp, rtp_packet_h264);
 
   if (is_start) {
     fua_start_sequence_numbers_[timestamp] = seq;
@@ -736,6 +748,7 @@ bool RtpVideoReceiver::CheckIsAv1FrameCompleted(RtpPacketAv1& rtp_packet_av1) {
   uint32_t packet_count;
 
   TrackPendingFramePacket(timestamp, seq, rtp_packet_av1.IsKeyFrame());
+  TrackFrameRecoveryEpoch(timestamp, rtp_packet_av1);
 
   if (rtp_packet_av1.Av1FrameStart()) {
     fua_start_sequence_numbers_[timestamp] = seq;

@@ -53,6 +53,8 @@ class VideoChannelSend : public MediaChannel {
 
   void OnRttUpdate(int64_t rtt_ms) override;
 
+  void SetTransportTuning(const TransportTuning& tuning) override;
+
   std::vector<std::unique_ptr<RtpPacket>> GeneratePadding(
       uint32_t payload_size, int64_t padding_time_us) override;
 
@@ -104,6 +106,11 @@ class VideoChannelSend : public MediaChannel {
   std::shared_ptr<IceAgent> ice_agent_ = nullptr;
   std::shared_ptr<IOStatistics> ice_io_statistics_ = nullptr;
   std::unique_ptr<RtpPacketizer> rtp_packetizer_ = nullptr;
+  TransportTuning transport_tuning_;
+  // Monotonic counter for the S1-B recovery epoch. Advances once per
+  // key-frame frame, so a receiver can tell a repair newer than the one it
+  // last accepted from a stale or duplicated one.
+  uint32_t recovery_epoch_ = 0;
   std::unique_ptr<RtpPacketizer> padding_packetizer_ = nullptr;
   std::optional<uint8_t> abs_send_time_ext_id_;
 

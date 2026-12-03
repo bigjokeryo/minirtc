@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include "rtp_header_extension.h"
+
 namespace minirtc {
 
 RtpPacket::RtpPacket() {}
@@ -144,6 +146,31 @@ bool RtpPacket::Parse(const uint8_t* buffer, uint32_t size) {
         extensions_.push_back(std::move(extension));
         offset += 1 + len;
       }
+    } else if (extension_profile_ == kTwoByteExtensionProfileId) {
+      size_t offset = payload_offset_;
+      const size_t extension_end = payload_offset_ + total_ext_len;
+      while (offset + 2 <= extension_end) {
+        const uint8_t id = buffer[offset];
+        const uint8_t len = buffer[offset + 1];
+        if (id == 0 && len == 0) {
+          // Padding to the next 32-bit boundary.
+          offset += 1;
+          continue;
+        }
+        if (offset + 2 + len > extension_end) {
+          LOG_WARN("RtpPacket::Parse: two-byte extension data is too large");
+          return false;
+        }
+        Extension extension;
+        extension.id = id;
+        extension.len = len;
+        extension.data_offset = offset + 2;
+        extension.data =
+            std::vector<uint8_t>(buffer + extension.data_offset,
+                                 buffer + extension.data_offset + len);
+        extensions_.push_back(std::move(extension));
+        offset += 2 + len;
+      }
     }
     payload_offset_ += total_ext_len;
   }
@@ -189,6 +216,24 @@ bool RtpPacket::UpdateAbsoluteSendTimestamp(uint8_t extension_id,
     data[1] = static_cast<uint8_t>(abs_send_time >> 8);
     data[2] = static_cast<uint8_t>(abs_send_time);
     extension.data.assign(data, data + 3);
+    return true;
+  }
+  return false;
+}
+
+bool RtpPacket::GetRecoveryEpoch(uint32_t* recovery_epoch) const {
+  if (recovery_epoch == nullptr) {
+    return false;
+  }
+  for (const auto& extension : extensions_) {
+    if (extension.id != rtp::kRecoveryEpochExtensionId ||
+        extension.len != 4) {
+      continue;
+    }
+    *recovery_epoch = (static_cast<uint32_t>(extension.data[0]) << 24) |
+                      (static_cast<uint32_t>(extension.data[1]) << 16) |
+                      (static_cast<uint32_t>(extension.data[2]) << 8) |
+                      static_cast<uint32_t>(extension.data[3]);
     return true;
   }
   return false;

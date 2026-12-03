@@ -45,7 +45,7 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildNalu(
 
   version_ = kRtpVersion;
   has_padding_ = false;
-  has_extension_ = HasAbsoluteSendTimeExtension();
+  has_extension_ = HasAbsoluteSendTimeExtension() || RecoveryEpochEnabled();
   csrc_count_ = 0;
   marker_ = 1;
   payload_type_ = rtp::PAYLOAD_TYPE(payload_type_);
@@ -83,8 +83,10 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildNalu(
     rtp_packet_frame_.push_back(csrcs_[index] & 0xFF);
   }
 
-  if (has_extension_) {
+  if (HasAbsoluteSendTimeExtension()) {
     AppendAbsoluteSendTimeExtension(rtp_packet_frame_);
+  } else if (ShouldAppendRecoveryEpoch()) {
+    AppendRecoveryEpochExtension(rtp_packet_frame_);
   }
 
   rtp_packet_frame_.push_back((fu_indicator.forbidden_bit << 7) |
@@ -125,7 +127,7 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildFua(
   for (uint32_t index = 0; index < packet_num; index++) {
     version_ = kRtpVersion;
     has_padding_ = false;
-    has_extension_ = HasAbsoluteSendTimeExtension();
+    has_extension_ = HasAbsoluteSendTimeExtension() || RecoveryEpochEnabled();
     csrc_count_ = 0;
     marker_ = (index == (packet_num - 1)) ? 1 : 0;
     payload_type_ = rtp::PAYLOAD_TYPE(payload_type_);
@@ -171,8 +173,10 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildFua(
       rtp_packet_frame_.push_back(csrcs_[csrc_index] & 0xFF);
     }
 
-    if (has_extension_) {
+    if (HasAbsoluteSendTimeExtension()) {
       AppendAbsoluteSendTimeExtension(rtp_packet_frame_);
+    } else if (ShouldAppendRecoveryEpoch()) {
+      AppendRecoveryEpochExtension(rtp_packet_frame_);
     }
 
     rtp_packet_frame_.push_back(fu_indicator.forbidden_bit << 7 |
@@ -230,7 +234,7 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildPadding(
 
     version_ = kRtpVersion;
     has_padding_ = true;
-    has_extension_ = HasAbsoluteSendTimeExtension();
+    has_extension_ = HasAbsoluteSendTimeExtension() || RecoveryEpochEnabled();
     csrc_count_ = 0;
     marker_ = 0;
     uint8_t payload_type = rtp::PAYLOAD_TYPE(payload_type_ - 1);
@@ -259,8 +263,10 @@ std::vector<std::unique_ptr<RtpPacket>> RtpPacketizerH264::BuildPadding(
       rtp_packet_frame_.push_back(csrcs_[index] & 0xFF);
     }
 
-    if (has_extension_) {
+    if (HasAbsoluteSendTimeExtension()) {
       AppendAbsoluteSendTimeExtension(rtp_packet_frame_);
+    } else if (ShouldAppendRecoveryEpoch()) {
+      AppendRecoveryEpochExtension(rtp_packet_frame_);
     }
 
     rtp_packet_frame_.insert(rtp_packet_frame_.end(), packet_data_size, 0);

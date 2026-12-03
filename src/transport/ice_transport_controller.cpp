@@ -581,6 +581,7 @@ uint32_t IceTransportController::AddVideoSendChannel(
       LOG_ERROR("Video stream sender [{}] create failed", channel_name);
       return -1;
     }
+    context->transceiver->SetTransportTuning(transport_tuning_);
     context->ssrc = context->transceiver->GetSsrc();
     context->rtx_ssrc = context->transceiver->GetRtxSsrc();
   }

@@ -53,4 +53,27 @@ void RtpPacketizer::AppendAbsoluteSendTimeExtension(
   // actual Q6.18 value is written immediately before transport send.
   rtp_packet_frame.insert(rtp_packet_frame.end(), 3, 0);
 }
+
+void RtpPacketizer::AppendRecoveryEpochExtension(
+    std::vector<uint8_t>& rtp_packet_frame) const {
+  if (!recovery_epoch_enabled_) {
+    return;
+  }
+
+  // Two-byte header: profile | length-in-words | element(id, len, data, pad).
+  // One element of 4 bytes plus its 2-byte header pads to two words.
+  rtp_packet_frame.push_back(
+      static_cast<uint8_t>(kTwoByteExtensionProfileId >> 8));
+  rtp_packet_frame.push_back(static_cast<uint8_t>(kTwoByteExtensionProfileId));
+  rtp_packet_frame.push_back(0);
+  rtp_packet_frame.push_back(2);
+
+  rtp_packet_frame.push_back(rtp::kRecoveryEpochExtensionId);  rtp_packet_frame.push_back(4);
+  rtp_packet_frame.push_back(static_cast<uint8_t>(recovery_epoch_ >> 24));
+  rtp_packet_frame.push_back(static_cast<uint8_t>(recovery_epoch_ >> 16));
+  rtp_packet_frame.push_back(static_cast<uint8_t>(recovery_epoch_ >> 8));
+  rtp_packet_frame.push_back(static_cast<uint8_t>(recovery_epoch_));
+  rtp_packet_frame.push_back(0);
+  rtp_packet_frame.push_back(0);
+}
 }  // namespace minirtc

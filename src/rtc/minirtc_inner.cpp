@@ -92,6 +92,8 @@ MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(const MiniRtcParams* params,
         params->pacer_queue_time_limit_ms;
     peer_ptr->pc_params.transport_tuning.adaptive_recovery_retries =
         params->adaptive_recovery_retries;
+    peer_ptr->pc_params.transport_tuning.recovery_epoch_extension =
+        params->recovery_epoch_extension;
   }
   peer_ptr->pc_params.on_receive_video_buffer = params->on_receive_video_buffer;
   peer_ptr->pc_params.on_receive_audio_buffer = params->on_receive_audio_buffer;

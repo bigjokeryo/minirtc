@@ -16,6 +16,7 @@
 #include "encoded_frame.h"
 #include "log.h"
 #include "paced_sender.h"
+#include "transport_tuning.h"
 #include "receiver_report.h"
 #include "sender_report.h"
 
@@ -91,6 +92,11 @@ class MediaChannel {
   }
 
   virtual void OnRttUpdate(int64_t rtt_ms) {}
+
+  // Channel-local view of TransportTuning.  The controller owns the struct and
+  // pushes it to every channel it creates; channels that have nothing to
+  // configure keep the empty default no-op.
+  virtual void SetTransportTuning(const TransportTuning& tuning) {}
   virtual void OnClockOffset(int64_t offset_us, int64_t rtt_us) {}
   virtual void ResetClockOffset() {}
 

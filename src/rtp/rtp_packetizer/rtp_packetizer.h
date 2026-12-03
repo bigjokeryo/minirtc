@@ -45,6 +45,15 @@ class RtpPacketizer {
     return true;
   }
 
+  // Recovery epoch for S1-B: enabled per frame, carried as a two-byte-header
+  // RTP extension (fixed id 32) on every packet of that frame.  The one-byte
+  // format cannot carry a four-byte value, and the two formats cannot be mixed
+  // on one packet, so callers must not combine it with abs-send-time.
+  void SetRecoveryEpoch(bool enabled, uint32_t epoch) {
+    recovery_epoch_enabled_ = enabled;
+    recovery_epoch_ = epoch;
+  }
+
  protected:
   uint32_t max_payload_size_ = MAX_NALU_LEN;
   bool HasAbsoluteSendTimeExtension() const {
@@ -53,8 +62,16 @@ class RtpPacketizer {
   void AppendAbsoluteSendTimeExtension(
       std::vector<uint8_t>& rtp_packet_frame) const;
 
+  bool ShouldAppendRecoveryEpoch() const {
+    return recovery_epoch_enabled_ && !HasAbsoluteSendTimeExtension();
+  }
+  bool RecoveryEpochEnabled() const { return recovery_epoch_enabled_; }
+  void AppendRecoveryEpochExtension(std::vector<uint8_t>& rtp_packet_frame) const;
+
  private:
   std::optional<uint8_t> abs_send_time_ext_id_;
+  bool recovery_epoch_enabled_ = false;
+  uint32_t recovery_epoch_ = 0;
 };
 }  // namespace minirtc
 

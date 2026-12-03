@@ -130,6 +130,7 @@ class RtpVideoReceiver : public ThreadBase {
                                  RtpPacket* media_packet);
   void TrackPendingFramePacket(uint32_t timestamp, uint16_t sequence_number,
                                bool is_keyframe);
+  void TrackFrameRecoveryEpoch(uint32_t timestamp, const RtpPacket& packet);
   bool GetFrameSequenceRange(uint32_t timestamp, const char* codec_name,
                              uint16_t* start_sequence_number,
                              uint16_t* end_sequence_number,
@@ -216,6 +217,10 @@ class RtpVideoReceiver : public ThreadBase {
     int64_t last_progress_time = 0;
     uint64_t request_generation = 0;
     std::optional<int64_t> admission_blocked_since_ms;
+    // S1-B: the epoch the sender stamped on this frame, if any.  Kept on the
+    // frame rather than per packet because every packet of a repair frame must
+    // carry the same epoch; a mismatch is a sender bug, not a state to merge.
+    std::optional<uint32_t> recovery_epoch;
   };
   struct RtpTimestampLess {
     bool operator()(uint32_t lhs, uint32_t rhs) const {

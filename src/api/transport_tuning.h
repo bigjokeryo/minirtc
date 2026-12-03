@@ -53,11 +53,18 @@ struct TransportTuning {
   // authority. 1 -> enabled.
   int adaptive_recovery_retries = 0;
 
+  // Carry the S1-B recovery epoch on key-frame packets as a two-byte RTP
+  // header extension (id 32).  0 -> disabled, so the wire format stays
+  // byte-identical to an older peer.  Only the H.264 packetizer emits it; the
+  // extension is never mixed with abs-send-time, which web peers negotiate.
+  int recovery_epoch_extension = 0;
+
   bool empty() const {
     return keyframe_interval_frames <= 0 && nack_max_retries <= 0 &&
            frame_assembly_timeout_ms <= 0 && soft_recovery_deadline_ms <= 0 &&
            hard_recovery_deadline_ms <= 0 && pacer_burst_interval_ms <= 0 &&
-           pacer_queue_time_limit_ms <= 0 && adaptive_recovery_retries <= 0;
+           pacer_queue_time_limit_ms <= 0 && adaptive_recovery_retries <= 0 &&
+           recovery_epoch_extension <= 0;
   }
 };
 

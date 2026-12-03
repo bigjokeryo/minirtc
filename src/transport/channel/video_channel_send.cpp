@@ -378,6 +378,10 @@ void VideoChannelSend::OnReceiveNack(
   }
 }
 
+void VideoChannelSend::SetTransportTuning(const TransportTuning& tuning) {
+  transport_tuning_ = tuning;
+}
+
 void VideoChannelSend::OnRttUpdate(int64_t rtt_ms) {
   if (rtt_ms <= 0 || rtt_ms > 2000 || !task_queue_history_ ||
       history_shutdown_.load()) {
@@ -473,6 +477,16 @@ int VideoChannelSend::SendVideo(const EncodedFrame& encoded_frame,
   const bool is_key_frame =
       encoded_frame.FrameType() == VideoFrameType::kVideoFrameKey;
   rtp_packetizer_->SetIsKeyFrame(is_key_frame);
+  // The epoch advances once per key frame; only the sender side knows when a
+  // frame is a synchronization point, and the receiver needs that answer
+  // inside the frame itself (S1-B).
+  if (is_key_frame) {
+    if (recovery_epoch_ == 0) recovery_epoch_ = 1;
+    ++recovery_epoch_;
+  }
+  rtp_packetizer_->SetRecoveryEpoch(
+      transport_tuning_.recovery_epoch_extension > 0 && is_key_frame,
+      recovery_epoch_);
   const uint32_t rtp_timestamp =
       rtp_timestamp_generator_.TimestampForCaptureTimeUs(
           encoded_frame.CapturedTimestamp());
