@@ -424,3 +424,12 @@ target("minirtc")
 --     os.rm("$(projectdir)/out/lib/*.a")
 --     os.rm("$(projectdir)/out/include/log.h")
 -- end)
+
+-- Standalone checks for the RTP wire formats. Not part of the default build;
+-- run xmake build minirtc_recovery_epoch_test explicitly.
+target("minirtc_recovery_epoch_test")
+    set_default(false)
+    set_kind("binary")
+    add_deps("rtp")
+    add_files("tests/rtp_packet/recovery_epoch_test.cpp")
+    add_packages("spdlog")

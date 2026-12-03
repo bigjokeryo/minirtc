@@ -152,8 +152,9 @@ bool RtpPacket::Parse(const uint8_t* buffer, uint32_t size) {
       while (offset + 2 <= extension_end) {
         const uint8_t id = buffer[offset];
         const uint8_t len = buffer[offset + 1];
-        if (id == 0 && len == 0) {
-          // Padding to the next 32-bit boundary.
+        if (id == 0) {
+          // The value 0 is reserved for padding (RFC 5285 section 4.3);
+          // advance one byte so a single 0x00 pad byte is handled too.
           offset += 1;
           continue;
         }
