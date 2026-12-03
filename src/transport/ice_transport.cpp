@@ -1108,6 +1108,7 @@ int IceTransport::SetRemoteCandidateGatheringDone(
   const int result = ice_agent_->SetRemoteCandidateGatheringDone();
   if (result == 0) {
     remote_gathering_done_ = true;
+    ice_agent_->LogCandidateSummary("ready");
   }
   return result;
 }

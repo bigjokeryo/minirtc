@@ -1066,6 +1066,61 @@ int IceAgent::GatherCandidates() {
   return 0;
 }
 
+void IceAgent::LogCandidateSummary(const char* reason) {
+  NiceAgent* agent = agent_.load();
+  if (!agent || destroyed_ || stream_id_ == 0) {
+    return;
+  }
+
+  struct Counts {
+    int host = 0;
+    int srflx = 0;
+    int prflx = 0;
+    int relay = 0;
+  };
+  const auto count = [](GSList* list) {
+    Counts counts;
+    for (GSList* item = list; item; item = item->next) {
+      const auto* candidate = static_cast<NiceCandidate*>(item->data);
+      switch (candidate->type) {
+        case NICE_CANDIDATE_TYPE_HOST:
+          ++counts.host;
+          break;
+        case NICE_CANDIDATE_TYPE_SERVER_REFLEXIVE:
+          ++counts.srflx;
+          break;
+        case NICE_CANDIDATE_TYPE_PEER_REFLEXIVE:
+          ++counts.prflx;
+          break;
+        case NICE_CANDIDATE_TYPE_RELAYED:
+          ++counts.relay;
+          break;
+        default:
+          break;
+      }
+    }
+    return counts;
+  };
+
+  GSList* local = nice_agent_get_local_candidates(
+      agent, stream_id_, NICE_COMPONENT_TYPE_RTP);
+  const Counts local_counts = count(local);
+  g_slist_free_full(local, reinterpret_cast<GDestroyNotify>(nice_candidate_free));
+
+  GSList* remote = nice_agent_get_remote_candidates(
+      agent, stream_id_, NICE_COMPONENT_TYPE_RTP);
+  const Counts remote_counts = count(remote);
+  g_slist_free_full(remote,
+                    reinterpret_cast<GDestroyNotify>(nice_candidate_free));
+
+  LOG_INFO(
+      "ICE candidates {}: local host={} srflx={} prflx={} relay={} | remote "
+      "host={} srflx={} prflx={} relay={}",
+      reason, local_counts.host, local_counts.srflx, local_counts.prflx,
+      local_counts.relay, remote_counts.host, remote_counts.srflx,
+      remote_counts.prflx, remote_counts.relay);
+}
+
 ICE_STATE IceAgent::GetIceState() {
   if (send_disabled_) {
     return ICE_STATE_DESTROYED;

@@ -101,6 +101,9 @@ class IceAgent {
   int AddRemoteCandidate(const std::string& candidate_sdp);
   int SetRemoteCandidateGatheringDone();
   int GatherCandidates();
+  // Counts the gathered candidates by type. Used to tell "hole punching kept
+  // failing" apart from "the remote side only offered a relay candidate".
+  void LogCandidateSummary(const char* reason);
   ICE_STATE GetIceState();
 
   int Send(const char* data, size_t size);
