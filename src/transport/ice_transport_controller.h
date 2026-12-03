@@ -629,6 +629,12 @@ class IceTransportController
   std::atomic<bool> ice_ready_{false};
   std::atomic<bool> dtls_ready_{false};
   std::atomic<bool> media_transport_ready_{false};
+  // Link set-up gauges, in milliseconds on the WebRTC clock. Each is -1 until
+  // the step happens, so a slow ICE or DTLS phase can be told apart from a slow
+  // first frame. link_began_ms_ is stamped when the controller is constructed.
+  std::atomic<int64_t> link_began_ms_{-1};
+  std::atomic<int64_t> ice_ready_ms_{-1};
+  std::atomic<int64_t> dtls_ready_ms_{-1};
   // -1 means ICE has not selected a pair yet, 0 direct, 1 relay.
   std::atomic<int> relay_path_state_{-1};
   uint64_t cc_route_id_ = 0;      // Accessed only on task_queue_cc_.

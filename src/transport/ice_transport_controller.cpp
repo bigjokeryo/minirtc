@@ -107,6 +107,7 @@ IceTransportController::IceTransportController(
   starting_bitrates_ = starting_bitrates;
   disable_receiver_padding_probing_ = disable_receiver_padding_probing;
   transport_tuning_ = transport_tuning;
+  link_began_ms_.store(webrtc_clock_->CurrentTime().ms());
   media_config_.desktop_realtime_rate_control = desktop_realtime_rate_control;
   media_config_.max_frame_rate = NormalizeVideoFrameRate(video_frame_rate);
   media_config_.video_content_type = video_content_type;
@@ -2613,6 +2614,8 @@ void IceTransportController::UpdateNetworkAvaliablity(bool network_available) {
   ice_ready_.store(network_available);
   if (!network_available) {
     dtls_ready_.store(false);
+  } else if (ice_ready_ms_.load() < 0) {
+    ice_ready_ms_.store(webrtc_clock_->CurrentTime().ms());
   }
   UpdateMediaTransportState();
 }
@@ -2662,6 +2665,15 @@ void IceTransportController::UpdateMediaTransportState() {
     // Arm every video stream before publishing readiness to capture threads.
     // Repeated ICE READY notifications must not request extra key frames.
     FullIntraRequestAllVideoStreams();
+    if (link_began_ms_.load() >= 0) {
+      const auto now_ms = webrtc_clock_->CurrentTime().ms();
+      const auto ice_ms = ice_ready_ms_.load();
+      const auto dtls_ms = dtls_ready_ms_.load();
+      LOG_INFO("Link setup: ice={}ms dtls={}ms total={}ms relay={}",
+               ice_ms >= 0 ? ice_ms - link_began_ms_.load() : -1,
+               dtls_ms >= 0 ? dtls_ms - link_began_ms_.load() : -1,
+               now_ms - link_began_ms_.load(), relay_path_state_.load() == 1);
+    }
   }
   const bool was_transport_ready =
       media_transport_ready_.exchange(transport_ready);
@@ -3077,6 +3089,9 @@ int IceTransportController::OnDtlsHandshakeDone(void* user_ptr) {
     return MiniRtcDirectSrtpInstallFailed;
   }
   dtls_ready_.store(true);
+  if (dtls_ready_ms_.load() < 0) {
+    dtls_ready_ms_.store(webrtc_clock_->CurrentTime().ms());
+  }
   UpdateMediaTransportState();
   return 0;
 }
