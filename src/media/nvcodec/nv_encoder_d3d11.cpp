@@ -1,6 +1,8 @@
 #ifdef _WIN32
 #include "nv_encoder_d3d11.h"
 
+#include <chrono>
+
 #include <dxgi1_2.h>
 
 #include "log.h"
@@ -157,9 +159,37 @@ bool NvEncoderD3D11::Upload(const RawFrame& frame) {
     }
   }
   if (!pixels) return false;
+  const auto upload_start = std::chrono::steady_clock::now();
   context_->UpdateSubresource(upload_.texture.Get(), 0, nullptr, pixels, w, 0);
+  upload_us_accum_ += static_cast<int64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - upload_start)
+          .count());
+  ++upload_samples_;
   m_vRegisteredResources[0] = upload_.registered;
+  LogUploadCost();
   return true;
+}
+
+void NvEncoderD3D11::LogUploadCost() {
+  const int64_t now_ms = static_cast<int64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+  if (upload_last_log_ms_ == 0) {
+    upload_last_log_ms_ = now_ms;
+    return;
+  }
+  if (now_ms - upload_last_log_ms_ < 5000) return;
+  LOG_INFO("NVENC upload: avg_us={:.0f} samples={}",
+           upload_samples_ == 0
+               ? 0.0
+               : static_cast<double>(upload_us_accum_) /
+                     static_cast<double>(upload_samples_),
+           upload_samples_);
+  upload_last_log_ms_ = now_ms;
+  upload_us_accum_ = 0;
+  upload_samples_ = 0;
 }
 
 void NvEncoderD3D11::Finish() {

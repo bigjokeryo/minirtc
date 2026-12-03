@@ -43,6 +43,7 @@ class NvEncoderD3D11 final : public NvEncoder {
   void Clear(Input& input);
   Input* OpenShared(const MiniRtcNativeVideoFrame& frame);
   bool Upload(const RawFrame& frame);
+  void LogUploadCost();
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
   Microsoft::WRL::ComPtr<IDXGIKeyedMutex> acquired_;
@@ -51,6 +52,10 @@ class NvEncoderD3D11 final : public NvEncoder {
   Input upload_;
   std::vector<uint8_t> scratch_;
   bool shared_logged_ = false;
+  // Texture upload cost, reported every five seconds while frames flow.
+  int64_t upload_us_accum_ = 0;
+  uint64_t upload_samples_ = 0;
+  int64_t upload_last_log_ms_ = 0;
 };
 
 }  // namespace minirtc
