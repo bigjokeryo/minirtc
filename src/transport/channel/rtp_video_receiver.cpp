@@ -932,6 +932,21 @@ RtpVideoReceiver::GetFrameRecoveryTiming() {
                  ? video_recovery::HardFrameRecoveryDeadlineMsFromSchedule(
                        rtt_ms, retry_budget)
                  : video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms));
+  if (retry_budget > 0) {
+    // The paired policy is only sound while the deadline still covers the whole
+    // schedule.  When the clamp cuts it short, say so once: the later retries
+    // are then dead letters, and the operator should see that the latency
+    // budget, not the packet loss, is what ended the recovery attempt.
+    const int64_t schedule_ms =
+        video_recovery::RecoveryRetryScheduleMs(rtt_ms, retry_budget);
+    if (hard_deadline_ms < schedule_ms + rtt_ms && !clamped_deadline_logged_) {
+      clamped_deadline_logged_ = true;
+      LOG_WARN(
+          "Recovery hard deadline clamps the retry schedule: retries={} "
+          "schedule_ms={} hard_ms={} (later retries will not be sent)",
+          retry_budget, schedule_ms, hard_deadline_ms);
+    }
+  }
   return {soft_deadline_ms, soft_fir_confirmation_delay_ms,
           order(soft_deadline_ms, hard_deadline_ms)};
 }

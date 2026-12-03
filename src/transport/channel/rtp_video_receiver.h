@@ -237,6 +237,9 @@ class RtpVideoReceiver : public ThreadBase {
   // Retry budget currently pushed into the NACK requester when
   // `adaptive_recovery_retries` is on; guarded by `nack_mtx_`.
   int applied_retry_budget_ = 0;
+  // One-shot latch so a clamped deadline is reported once per receiver instead
+  // of on every recovery attempt.
+  bool clamped_deadline_logged_ = false;
   std::function<int(const char*, size_t)> data_send_func_ = nullptr;
 
  private:
