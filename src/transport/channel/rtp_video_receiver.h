@@ -376,7 +376,7 @@ class RtpVideoReceiver : public ThreadBase {
   // Latest recovery epoch that actually made it out of the receiver. Logged
   // when it changes, which is the only in-band evidence that the IDR a delta
   // belongs to really arrived after a give-up.
-  void ObserveRecoveryEpoch(uint32_t epoch, bool keyframe);
+  void ObserveRecoveryEpoch(uint32_t epoch, bool keyframe, int64_t waited_ms);
   std::optional<uint32_t> current_recovery_epoch_;
 
  private:

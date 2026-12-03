@@ -212,15 +212,17 @@ void RtpVideoReceiver::TrackFrameRecoveryEpoch(uint32_t timestamp,
   pending_frames_[timestamp].recovery_epoch = recovery_epoch;
 }
 
-void RtpVideoReceiver::ObserveRecoveryEpoch(uint32_t epoch, bool keyframe) {
+void RtpVideoReceiver::ObserveRecoveryEpoch(uint32_t epoch, bool keyframe,
+                                          int64_t waited_ms) {
   // Called with pending_frames_mtx_ held, after a frame left the receiver.
   if (current_recovery_epoch_ && *current_recovery_epoch_ == epoch) {
     return;
   }
-  LOG_INFO("Recovery epoch {} released (previous={}, keyframe={})", epoch,
+  LOG_INFO("Recovery epoch {} released (previous={}, keyframe={}, waited_ms={})",
+           epoch,
            current_recovery_epoch_ ? std::to_string(*current_recovery_epoch_)
                                    : std::string("none"),
-           keyframe);
+           keyframe, waited_ms);
   current_recovery_epoch_ = epoch;
 }
 
@@ -1464,11 +1466,13 @@ bool RtpVideoReceiver::Process() {
           if (awaiting_keyframe_ && nack_ && it->second.last_sequence_number) {
             nack_->ClearUpTo(*it->second.last_sequence_number);
           }
+          const int64_t epoch_waited_ms =
+              awaiting_started_ms_ >= 0 ? now_ms - awaiting_started_ms_ : -1;
           awaiting_keyframe_ = false;
           RecordAwaitingKeyframeCleared(now_ms);
           if (it->second.recovery_epoch) {
             ObserveRecoveryEpoch(*it->second.recovery_epoch,
-                                 it->second.is_keyframe);
+                                 it->second.is_keyframe, epoch_waited_ms);
           }
           soft_fir_avoided = it->second.recovery_escalated &&
                              !it->second.soft_fir_requested;
