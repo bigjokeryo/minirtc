@@ -1033,6 +1033,8 @@ void RtpVideoReceiver::RecordAwaitingKeyframeCleared(int64_t now_ms) {
   }
   ++awaiting_buckets_[bucket];
   ++awaiting_samples_;
+  awaiting_recent_[static_cast<size_t>(awaiting_samples_ % kAwaitingRecentCapacity)] =
+      duration_ms;
 
   if (awaiting_last_log_ms_ == 0) {
     awaiting_last_log_ms_ = now_ms;
@@ -1050,6 +1052,21 @@ void RtpVideoReceiver::RecordAwaitingKeyframeCleared(int64_t now_ms) {
       awaiting_buckets_[0], awaiting_buckets_[1], awaiting_buckets_[2],
       awaiting_buckets_[3], awaiting_buckets_[4], awaiting_buckets_[5],
       awaiting_buckets_[6], awaiting_buckets_[7]);
+
+  // The bucket edges bound the tail; these two say where the middle and the
+  // 95th percentile actually sit, so a P95 target can be checked directly.
+  std::array<int64_t, kAwaitingRecentCapacity> recent{};
+  const size_t count = static_cast<size_t>(
+      std::min<uint64_t>(awaiting_samples_, kAwaitingRecentCapacity));
+  recent = awaiting_recent_;
+  std::sort(recent.begin(), recent.begin() + static_cast<ptrdiff_t>(count));
+  if (count > 0) {
+    const int64_t median = recent[count / 2];
+    const int64_t p95 =
+        recent[static_cast<size_t>((count - 1) * 95 / 100)];
+    LOG_INFO("Awaiting keyframe window: p50_ms={} p95_ms={} samples={}",
+             median, p95, count);
+  }
 }
 
 void RtpVideoReceiver::UpdateAdaptiveRetryBudget(int64_t rtt_ms,

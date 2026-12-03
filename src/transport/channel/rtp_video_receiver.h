@@ -256,6 +256,10 @@ class RtpVideoReceiver : public ThreadBase {
   void RecordAwaitingKeyframeCleared(int64_t now_ms);
   int64_t awaiting_started_ms_ = -1;
   std::array<uint64_t, 8> awaiting_buckets_{};
+  // Rolling window of the most recent waits: enough to state a real P95
+  // without keeping every sample for the life of the session.
+  static constexpr size_t kAwaitingRecentCapacity = 64;
+  std::array<int64_t, kAwaitingRecentCapacity> awaiting_recent_{};
   uint64_t awaiting_samples_ = 0;
   // Latency of the very first frame on a stream: wire arrival to the first
   // frame handed to the decoder. Logged once, then never touched again.
