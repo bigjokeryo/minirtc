@@ -71,6 +71,41 @@ constexpr int64_t HardFrameRecoveryDeadlineMs(int64_t rtt_ms,
   return std::clamp<int64_t>(5 * rtt_ms + 80, 350, 1000);
 }
 
+// Total time the retry schedule needs to place all of its requests, measured
+// from the moment the first NACK goes out.  It mirrors
+// `NackRequester::RetryAt()`: request `n` is sent `RTT * multiplier(n)` after
+// request `n - 1`, so the sum of those gaps is the last transmission time.
+// Only the sampled-RTT branch is modelled here; without an RTT sample the
+// receiver does not know the true schedule and keeps the built-in heuristic.
+constexpr int64_t RecoveryRetryScheduleMs(int64_t rtt_ms, int max_retries) {
+  if (rtt_ms <= 0 || max_retries <= 0) {
+    return 0;
+  }
+  int64_t schedule_ms = 0;
+  for (int retries = 0; retries < max_retries; ++retries) {
+    schedule_ms += rtt_ms * NackRetryRttMultiplier(true, retries);
+  }
+  return schedule_ms;
+}
+
+// Hard deadline that ends the retry schedule and still leaves one RTT for the
+// final recovery packet to arrive.  This is the paired counterpart of
+// `NackRetryRttMultiplier`: lowering `max_retries` shortens the deadline in the
+// same step, which is what the earlier independent clamp could not express.
+// The bounds keep a very low RTT path from abandoning frames before the first
+// RTX can return, and keep a very high RTT path from freezing the viewer.
+constexpr int64_t HardFrameRecoveryDeadlineMsFromSchedule(int64_t rtt_ms,
+                                                          int max_retries,
+                                                          int64_t min_ms = 150,
+                                                          int64_t max_ms = 600) {
+  if (rtt_ms <= 0 || max_retries <= 0) {
+    return std::clamp<int64_t>(HardFrameRecoveryDeadlineMs(rtt_ms), min_ms,
+                               max_ms);
+  }
+  const int64_t schedule_ms = RecoveryRetryScheduleMs(rtt_ms, max_retries);
+  return std::clamp<int64_t>(schedule_ms + rtt_ms, min_ms, max_ms);
+}
+
 }  // namespace video_recovery
 }  // namespace minirtc
 

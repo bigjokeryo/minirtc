@@ -905,8 +905,17 @@ RtpVideoReceiver::GetFrameRecoveryTiming() {
       video_recovery::SoftFrameRecoveryDeadlineMs(rtt_ms, soft_override_ms);
   const int64_t soft_fir_confirmation_delay_ms =
       video_recovery::SoftFirConfirmationDelayMs(rtt_ms);
+  // An explicit hard override always wins.  Otherwise, once the retry table is
+  // shortened through `nack_max_retries`, derive the deadline from that same
+  // table: the two knobs only make sense as a pair, and the old independent
+  // clamp could outlive (or undercut) the schedule it was waiting for.
   const int64_t hard_deadline_ms =
-      video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms, hard_override_ms);
+      hard_override_ms > 0
+          ? hard_override_ms
+          : (transport_tuning_.nack_max_retries > 0
+                 ? video_recovery::HardFrameRecoveryDeadlineMsFromSchedule(
+                       rtt_ms, transport_tuning_.nack_max_retries)
+                 : video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms));
   return {soft_deadline_ms, soft_fir_confirmation_delay_ms,
           order(soft_deadline_ms, hard_deadline_ms)};
 }
