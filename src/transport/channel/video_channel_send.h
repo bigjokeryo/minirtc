@@ -8,8 +8,12 @@
 #define _VIDEO_CHANNEL_SEND_H_
 
 #include <atomic>
+#include <cstdint>
+#include <deque>
 #include <mutex>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "api/transport/network_types.h"
 #include "api/units/timestamp.h"
@@ -114,6 +118,21 @@ class VideoChannelSend : public MediaChannel {
                              FecSymbols repairs);
   static void ScheduleFecFlush(const std::shared_ptr<FecSendState>& state);
   int64_t last_fec_stats_ms_ = 0;
+  // S0-B ruler. Frame age from capture to the moment the packet has actually
+  // left the pacer, sampled once per frame (not per packet, which would bias
+  // the distribution toward the tail of a large key frame). This is the only
+  // sender-side number that bounds every stage at once: capture copy, encode
+  // queue, encoder service time and pacer wait.
+  struct EgressAgeWindow {
+    std::deque<std::pair<int64_t, int64_t>> samples;
+    void Add(int64_t now_ms, int64_t age_us, int64_t window_ms);
+    std::pair<int64_t, int64_t> Summary(int64_t since_ms) const;
+  };
+  EgressAgeWindow egress_age_;
+  int64_t last_egress_age_log_ms_ = 0;
+  int64_t last_egress_age_capture_us_ = 0;
+  bool has_last_egress_age_timestamp_ = false;
+  void RecordEgressFrameAge(const webrtc::RtpPacketToSend& packet);
   std::shared_ptr<SystemClock> clock_;
   RtpTimestampGenerator rtp_timestamp_generator_;
   RtpPacketHistory rtp_packet_history_;

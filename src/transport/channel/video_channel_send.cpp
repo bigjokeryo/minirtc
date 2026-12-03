@@ -1,5 +1,7 @@
 #include "video_channel_send.h"
 
+#include <algorithm>
+
 #include "common.h"
 #include "log.h"
 #include "rtc_base/network/sent_packet.h"
@@ -9,6 +11,10 @@ namespace minirtc {
 namespace {
 
 constexpr int64_t kSenderReportIntervalUs = 1'000'000;
+// S0-B: one reporting window. Ten seconds is long enough to cover a key frame
+// and short enough to line up with an A/B step.
+constexpr int64_t kEgressAgeWindowMs = 10'000;
+constexpr int64_t kEgressAgeLogIntervalMs = 10'000;
 
 }  // namespace
 
@@ -147,11 +153,83 @@ void VideoChannelSend::SetAbsoluteSendTimeExtensionId(
   }
 }
 
+void VideoChannelSend::EgressAgeWindow::Add(int64_t now_ms, int64_t age_us,
+                                            int64_t window_ms) {
+  if (age_us < 0) {
+    return;
+  }
+  samples.emplace_back(now_ms, age_us);
+  while (!samples.empty() && samples.front().first < now_ms - window_ms) {
+    samples.pop_front();
+  }
+}
+
+std::pair<int64_t, int64_t> VideoChannelSend::EgressAgeWindow::Summary(
+    int64_t since_ms) const {
+  int64_t sum_us = 0;
+  std::vector<int64_t> values;
+  values.reserve(samples.size());
+  for (const auto& [time_ms, age_us] : samples) {
+    if (time_ms < since_ms) {
+      continue;
+    }
+    values.push_back(age_us);
+    sum_us += age_us;
+  }
+  if (values.empty()) {
+    return {0, 0};
+  }
+  const size_t p95_index = (values.size() * 95 + 99) / 100 - 1;
+  std::nth_element(values.begin(), values.begin() + p95_index, values.end());
+  return {sum_us / static_cast<int64_t>(values.size()), values[p95_index]};
+}
+
+void VideoChannelSend::RecordEgressFrameAge(
+    const webrtc::RtpPacketToSend& packet) {
+  const webrtc::Timestamp capture = packet.capture_time();
+  if (!capture.IsFinite()) {
+    return;
+  }
+  // One sample per frame: a key frame emits hundreds of packets and sampling
+  // each of them would just measure how late the tail of the frame is. The
+  // capture timestamp is what identifies the frame here.
+  if (has_last_egress_age_timestamp_ &&
+      last_egress_age_capture_us_ == capture.us()) {
+    return;
+  }
+  const int64_t now_us = clock_->CurrentTimeUs();
+  const int64_t age_us = now_us - capture.us();
+  // Negative ages mean a clock discontinuity, not a fast path.
+  if (age_us < 0 || age_us > 3'000'000) {
+    return;
+  }
+  last_egress_age_capture_us_ = capture.us();
+  has_last_egress_age_timestamp_ = true;
+  const int64_t now_ms = now_us / 1000;
+  egress_age_.Add(now_ms, age_us, kEgressAgeWindowMs);
+  if (now_ms - last_egress_age_log_ms_ < kEgressAgeLogIntervalMs) {
+    return;
+  }
+  last_egress_age_log_ms_ = now_ms;
+  const auto [avg_us, p95_us] =
+      egress_age_.Summary(now_ms - kEgressAgeWindowMs);
+  if (avg_us == 0) {
+    return;
+  }
+  LOG_INFO(
+      "Send egress frame age: channel={} avg_ms={:.1f} p95_ms={:.1f} "
+      "samples={}",
+      channel_name_, static_cast<double>(avg_us) / 1000.0,
+      static_cast<double>(p95_us) / 1000.0, egress_age_.samples.size());
+}
+
 void VideoChannelSend::OnSentRtpPacket(
     std::unique_ptr<webrtc::RtpPacketToSend> packet) {
   if (!packet) {
     return;
   }
+
+  RecordEgressFrameAge(*packet);
 
   // The pacer callback has assigned the final sequence number and send-time
   // extension, and the media datagram has been sent successfully. Protect these
