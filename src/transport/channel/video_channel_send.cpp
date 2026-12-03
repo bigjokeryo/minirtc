@@ -484,9 +484,12 @@ int VideoChannelSend::SendVideo(const EncodedFrame& encoded_frame,
     if (recovery_epoch_ == 0) recovery_epoch_ = 1;
     ++recovery_epoch_;
   }
+  // Stamping every frame (not just key frames) is what lets the receiver tell
+  // "this delta belongs to the new IDR I just got" from "this delta belongs to
+  // the frame I gave up on" (S1-B2). The epoch itself still only advances when
+  // a key frame is encoded.
   rtp_packetizer_->SetRecoveryEpoch(
-      transport_tuning_.recovery_epoch_extension > 0 && is_key_frame,
-      recovery_epoch_);
+      transport_tuning_.recovery_epoch_extension > 0, recovery_epoch_);
   const uint32_t rtp_timestamp =
       rtp_timestamp_generator_.TimestampForCaptureTimeUs(
           encoded_frame.CapturedTimestamp());
