@@ -976,6 +976,51 @@ uint8_t RtpVideoReceiver::FractionLost() {
   return fraction_lost_;
 }
 
+void RtpVideoReceiver::MarkAwaitingKeyframeStart(int64_t now_ms) {
+  if (awaiting_started_ms_ < 0) {
+    awaiting_started_ms_ = now_ms;
+  }
+}
+
+void RtpVideoReceiver::RecordAwaitingKeyframeCleared(int64_t now_ms) {
+  if (awaiting_started_ms_ < 0) {
+    return;
+  }
+  const int64_t duration_ms = std::max<int64_t>(now_ms - awaiting_started_ms_, 0);
+  awaiting_started_ms_ = -1;
+  awaiting_max_ms_ = std::max(awaiting_max_ms_, duration_ms);
+
+  // Bucket edges: <50, <100, <200, <500, <1 s, <2 s, <5 s, >=5 s.  The last
+  // bucket is the one the S1 acceptance criterion cares about: a recovery that
+  // needed a periodic key frame instead of a repair.
+  static constexpr int64_t kEdges[] = {50, 100, 200, 500, 1000, 2000, 5000};
+  size_t bucket = 0;
+  for (; bucket < 7; ++bucket) {
+    if (duration_ms <= kEdges[bucket]) {
+      break;
+    }
+  }
+  ++awaiting_buckets_[bucket];
+  ++awaiting_samples_;
+
+  if (awaiting_last_log_ms_ == 0) {
+    awaiting_last_log_ms_ = now_ms;
+    return;
+  }
+  if (now_ms - awaiting_last_log_ms_ < 10'000) {
+    return;
+  }
+  awaiting_last_log_ms_ = now_ms;
+  LOG_INFO(
+      "Awaiting keyframe: samples={} max_ms={} over_2s={} buckets[<50,<100,"
+      "<200,<500,<1s,<2s,<5s,>=5s]={},{},{},{},{},{},{},{}",
+      awaiting_samples_, awaiting_max_ms_,
+      awaiting_buckets_[5] + awaiting_buckets_[6] + awaiting_buckets_[7],
+      awaiting_buckets_[0], awaiting_buckets_[1], awaiting_buckets_[2],
+      awaiting_buckets_[3], awaiting_buckets_[4], awaiting_buckets_[5],
+      awaiting_buckets_[6], awaiting_buckets_[7]);
+}
+
 void RtpVideoReceiver::UpdateAdaptiveRetryBudget(int64_t rtt_ms,
                                                 uint8_t fraction_lost) {
   // Callers hold `nack_mtx_`, which also guards `applied_retry_budget_`.
@@ -1357,6 +1402,7 @@ bool RtpVideoReceiver::Process() {
         // A complete synchronization point is already available. Do not let
         // an older incomplete delta frame hold it behind another timeout.
         awaiting_keyframe_ = true;
+        MarkAwaitingKeyframeStart(now_ms);
         dropped_timestamp = it->first;
         dropped_frame = true;
         pending_frames_.erase(it);
@@ -1390,6 +1436,7 @@ bool RtpVideoReceiver::Process() {
             nack_->ClearUpTo(*it->second.last_sequence_number);
           }
           awaiting_keyframe_ = false;
+          RecordAwaitingKeyframeCleared(now_ms);
           soft_fir_avoided = it->second.recovery_escalated &&
                              !it->second.soft_fir_requested;
           last_complete_frame_ts_ = it->first;
@@ -1446,6 +1493,7 @@ bool RtpVideoReceiver::Process() {
                   log_context_, it->first, it->second.is_keyframe, frame_age_ms,
                   recovery_age_ms, has_blocking_nacks);
         awaiting_keyframe_ = true;
+        MarkAwaitingKeyframeStart(now_ms);
         if (nack_ && it->second.last_sequence_number.has_value()) {
           // Only abandon losses that can affect this frame. Newer frames,
           // especially an in-flight keyframe, retain their retransmission
@@ -1701,6 +1749,9 @@ bool RtpVideoReceiver::SendKeyFrameRequest(
   if (enter_awaiting_state) {
     std::lock_guard<std::mutex> lock(pending_frames_mtx_);
     awaiting_keyframe_ = true;
+    if (clock_) {
+      MarkAwaitingKeyframeStart(clock_->CurrentTime().ms());
+    }
   }
 
   std::lock_guard<std::mutex> lock(rtcp_sender_mtx_);

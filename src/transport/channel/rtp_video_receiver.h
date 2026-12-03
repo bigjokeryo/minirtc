@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <array>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -240,6 +241,19 @@ class RtpVideoReceiver : public ThreadBase {
   // One-shot latch so a clamped deadline is reported once per receiver instead
   // of on every recovery attempt.
   bool clamped_deadline_logged_ = false;
+
+  // Awaiting-keyframe duration histogram: how long the receiver sits in the
+  // "abandoned a frame, nothing decodable until a synchronization point"
+  // state.  This is the S1 acceptance metric, and it separates "we waited too
+  // long before giving up" (S2) from "the key frame never came" (S1/S3).
+  // Callers hold `pending_frames_mtx_`; the helpers do not lock.
+  void MarkAwaitingKeyframeStart(int64_t now_ms);
+  void RecordAwaitingKeyframeCleared(int64_t now_ms);
+  int64_t awaiting_started_ms_ = -1;
+  std::array<uint64_t, 8> awaiting_buckets_{};
+  uint64_t awaiting_samples_ = 0;
+  int64_t awaiting_max_ms_ = 0;
+  int64_t awaiting_last_log_ms_ = 0;
   std::function<int(const char*, size_t)> data_send_func_ = nullptr;
 
  private:
