@@ -38,6 +38,17 @@ uint16_t SequenceNumberAt(uint16_t start_sequence_number, uint32_t offset) {
 
 constexpr int64_t kMaxFrameAssemblyMs = 1500;
 
+// Segmented retry budget (`TransportTuning::adaptive_recovery_retries`).  A
+// short table keeps the abandonment tail short on a healthy path; the extra
+// attempt only earns its latency once the RTT or the loss rate makes the first
+// exchanges unlikely to repair the gap.  Both thresholds are deliberately
+// coarse: the decision only has to separate a healthy LAN from a lossy or
+// long-haul path, and a per-frame decision would oscillate.
+constexpr int kAdaptiveRetryShortBudget = 3;
+constexpr int kAdaptiveRetryLongBudget = 4;
+constexpr int64_t kAdaptiveRetryHighRttMs = 150;
+constexpr int kAdaptiveRetryHighLossPercent = 5;
+
 bool IsH264KeyFrame(const uint8_t* data, size_t size) {
   if (!data) {
     return false;
@@ -906,15 +917,20 @@ RtpVideoReceiver::GetFrameRecoveryTiming() {
   const int64_t soft_fir_confirmation_delay_ms =
       video_recovery::SoftFirConfirmationDelayMs(rtt_ms);
   // An explicit hard override always wins.  Otherwise, once the retry table is
-  // shortened through `nack_max_retries`, derive the deadline from that same
-  // table: the two knobs only make sense as a pair, and the old independent
-  // clamp could outlive (or undercut) the schedule it was waiting for.
+  // shortened through `nack_max_retries` (or picked per path through
+  // `adaptive_recovery_retries`), derive the deadline from that same table: the
+  // two knobs only make sense as a pair, and the old independent clamp could
+  // outlive (or undercut) the schedule it was waiting for.
+  const int retry_budget =
+      transport_tuning_.adaptive_recovery_retries
+          ? applied_retry_budget_
+          : transport_tuning_.nack_max_retries;
   const int64_t hard_deadline_ms =
       hard_override_ms > 0
           ? hard_override_ms
-          : (transport_tuning_.nack_max_retries > 0
+          : (retry_budget > 0
                  ? video_recovery::HardFrameRecoveryDeadlineMsFromSchedule(
-                       rtt_ms, transport_tuning_.nack_max_retries)
+                       rtt_ms, retry_budget)
                  : video_recovery::HardFrameRecoveryDeadlineMs(rtt_ms));
   return {soft_deadline_ms, soft_fir_confirmation_delay_ms,
           order(soft_deadline_ms, hard_deadline_ms)};
@@ -928,9 +944,44 @@ int64_t RtpVideoReceiver::FrameAssemblyTimeoutMs() const {
 
 void RtpVideoReceiver::SetTransportTuning(const TransportTuning& tuning) {
   transport_tuning_ = tuning;
+  std::lock_guard<std::mutex> lock(nack_mtx_);
   if (nack_) {
     nack_->SetMaxRetries(transport_tuning_.nack_max_retries);
+    if (transport_tuning_.adaptive_recovery_retries) {
+      applied_retry_budget_ = 0;
+      UpdateAdaptiveRetryBudget(
+          nack_->HasRttSample() ? std::max<int64_t>(nack_->RttMs(), 1) : 0,
+          FractionLost());
+    }
   }
+}
+
+uint8_t RtpVideoReceiver::FractionLost() {
+  std::lock_guard<std::mutex> lock(receiver_stats_mtx_);
+  return fraction_lost_;
+}
+
+void RtpVideoReceiver::UpdateAdaptiveRetryBudget(int64_t rtt_ms,
+                                                uint8_t fraction_lost) {
+  // Callers hold `nack_mtx_`, which also guards `applied_retry_budget_`.
+  if (!transport_tuning_.adaptive_recovery_retries || !nack_) {
+    return;
+  }
+  const int loss_percent = static_cast<int>(fraction_lost) * 100 / 256;
+  const bool degraded = rtt_ms > kAdaptiveRetryHighRttMs ||
+                        loss_percent > kAdaptiveRetryHighLossPercent;
+  const int budget =
+      degraded ? kAdaptiveRetryLongBudget : kAdaptiveRetryShortBudget;
+  if (budget == applied_retry_budget_) {
+    return;
+  }
+  applied_retry_budget_ = budget;
+  nack_->SetMaxRetries(budget);
+  // Only log on a transition: this runs on every RTCP round trip and would
+  // otherwise add a steady one-line-per-second stream to release logs.
+  LOG_INFO(
+      "Recovery retry budget: retries={} schedule={} rtt_ms={} loss_percent={}",
+      budget, degraded ? "long" : "short", rtt_ms, loss_percent);
 }
 
 void RtpVideoReceiver::OnRttUpdate(int64_t rtt_ms) {
@@ -940,6 +991,7 @@ void RtpVideoReceiver::OnRttUpdate(int64_t rtt_ms) {
   std::lock_guard<std::mutex> lock(nack_mtx_);
   if (nack_) {
     nack_->UpdateRtt(rtt_ms);
+    UpdateAdaptiveRetryBudget(std::max<int64_t>(rtt_ms, 1), FractionLost());
     if (nack_->HasRttSample()) {
       const auto rtt = std::max<int64_t>(nack_->RttMs(), 1);
       if (recovery_rtt_ms_.exchange(rtt, std::memory_order_relaxed) != rtt) {

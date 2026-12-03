@@ -626,8 +626,11 @@ typedef struct {
   ///   direct).
   /// - pacer_queue_time_limit_ms: how long a packet may wait in the pacer
   ///   before it is dropped (0 -> 100 ms screen content, 2000 ms otherwise).
+  /// - adaptive_recovery_retries: pick the NACK retry budget per path (3
+  ///   attempts on a low-RTT, low-loss path, 4 when the RTT exceeds 150 ms or
+  ///   the loss rate exceeds 5%). 0 -> off, `nack_max_retries` decides alone.
   ///
-  /// INI mode reads the same seven keys from the [transport] section.
+  /// INI mode reads the same eight keys from the [transport] section.
   int keyframe_interval_frames;
   int nack_max_retries;
   int frame_assembly_timeout_ms;
@@ -635,6 +638,7 @@ typedef struct {
   int hard_recovery_deadline_ms;
   int pacer_burst_interval_ms;
   int pacer_queue_time_limit_ms;
+  int adaptive_recovery_retries;
 } MiniRtcParams;
 
 /// Parameters updated together by MiniRtcUpdateConnectionParams.

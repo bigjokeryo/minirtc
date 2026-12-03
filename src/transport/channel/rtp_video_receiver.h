@@ -56,6 +56,16 @@ class RtpVideoReceiver : public ThreadBase {
   // to the requester as soon as it exists.
   void SetTransportTuning(const TransportTuning& tuning);
 
+  // Picks the retry budget for the current path conditions.  Callers must hold
+  // `nack_mtx_`; the method is a no-op unless `adaptive_recovery_retries` is
+  // set.  `applied_retry_budget_` is read next to the NACK requester so the hard
+  // deadline always reflects the table that is actually in force.
+  void UpdateAdaptiveRetryBudget(int64_t rtt_ms, uint8_t fraction_lost);
+
+  // Snapshot of the receiver's own loss estimate, taken under the statistics
+  // lock so the adaptive budget and the RTCP report see the same number.
+  uint8_t FractionLost();
+
   void SetSendDataFunc(std::function<int(const char*, size_t)> data_send_func);
 
   void SetAbsoluteSendTimeExtensionId(
@@ -224,6 +234,9 @@ class RtpVideoReceiver : public ThreadBase {
   uint32_t total_rtp_payload_recv_ = 0;
 
   std::mutex nack_mtx_;
+  // Retry budget currently pushed into the NACK requester when
+  // `adaptive_recovery_retries` is on; guarded by `nack_mtx_`.
+  int applied_retry_budget_ = 0;
   std::function<int(const char*, size_t)> data_send_func_ = nullptr;
 
  private:

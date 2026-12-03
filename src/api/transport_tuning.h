@@ -46,11 +46,18 @@ struct TransportTuning {
   // before it is dropped. 0 -> 100 ms for screen content, 2000 ms otherwise.
   int pacer_queue_time_limit_ms = 0;
 
+  // Pick the retry budget per path instead of one value for every path: a short
+  // table (3 attempts) on a low-RTT, low-loss path, the longer table (4
+  // attempts) when either the RTT or the loss rate suggests the extra attempt
+  // is worth its latency. 0 -> disabled, and `nack_max_retries` stays the only
+  // authority. 1 -> enabled.
+  int adaptive_recovery_retries = 0;
+
   bool empty() const {
     return keyframe_interval_frames <= 0 && nack_max_retries <= 0 &&
            frame_assembly_timeout_ms <= 0 && soft_recovery_deadline_ms <= 0 &&
            hard_recovery_deadline_ms <= 0 && pacer_burst_interval_ms <= 0 &&
-           pacer_queue_time_limit_ms <= 0;
+           pacer_queue_time_limit_ms <= 0 && adaptive_recovery_retries <= 0;
   }
 };
 

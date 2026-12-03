@@ -220,6 +220,8 @@ int PeerConnection::Init(PeerConnectionParams params) {
         reader.GetInteger("transport", "pacer_burst_interval_ms", 0));
     transport_tuning.pacer_queue_time_limit_ms = static_cast<int>(
         reader.GetInteger("transport", "pacer_queue_time_limit_ms", 0));
+    transport_tuning.adaptive_recovery_retries = static_cast<int>(
+        reader.GetInteger("transport", "adaptive_recovery_retries", 0));
     starting_bitrates.direct_bps = StartingBitrates::Parse(
         reader.Get("bandwidth", "direct_start_bitrate_bps", ""),
         defaults.direct_bps);
