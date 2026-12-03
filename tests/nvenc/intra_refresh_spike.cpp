@@ -190,6 +190,8 @@ int main() {
     int frames = 0, idr_frames = 0, packets = 0;
     uint64_t intra_mb_sum = 0;
     uint32_t intra_mb_max = 0;
+    int stats_ok = 0;
+    uint64_t stats_intra_sum = 0;
     for (int frame = 0; frame < kFrameCount; ++frame) {
       FillNv12(nv12, frame, kWidth, kHeight);
       minirtc::RawFrame raw(nv12.data(), nv12.size(), kWidth, kHeight);
@@ -212,6 +214,16 @@ int main() {
         const uint32_t intra_mb = probe->GetLastIntraMbCount();
         intra_mb_sum += intra_mb;
         if (intra_mb > intra_mb_max) intra_mb_max = intra_mb;
+        NV_ENC_STAT stat = {};
+        if (probe->GetEncodeStats(&stat)) {
+          ++stats_ok;
+          stats_intra_sum += stat.intraMBCount;
+          if (frame < 6) {
+            std::printf("  stats frame=%d picType=%u intra=%u inter=%u\n", frame,
+                        (unsigned)stat.picType, stat.intraMBCount,
+                        stat.interMBCount);
+          }
+        }
         if (frame < 6) {
           std::printf("  frame=%d intra_mb=%u bytes=%zu idr=%d\n", frame,
                       intra_mb, bytes, idr ? 1 : 0);
@@ -239,10 +251,12 @@ int main() {
     std::printf(
         "RESULT variant=%s frames=%d idr_frames=%d packets=%d "
         "frame_bytes_min=%zu median=%zu max=%zu spikes_above_1_3x=%zu "
-        "intra_mb_sum=%llu intra_mb_max=%lu\n",
+        "intra_mb_sum=%llu intra_mb_max=%lu stats_ok=%d "
+        "stats_intra_sum=%llu\n",
         variant.name, frames, idr_frames, packets, min_bytes, median_bytes,
         max_bytes, spikes, (unsigned long long)intra_mb_sum,
-        (unsigned long)intra_mb_max);
+        (unsigned long)intra_mb_max, stats_ok,
+        (unsigned long long)stats_intra_sum);
     try {
       probe->DestroyEncoder();
     } catch (...) {

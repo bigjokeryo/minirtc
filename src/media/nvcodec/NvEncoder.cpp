@@ -313,6 +313,15 @@ void NvEncoder::CreateEncoder(const NV_ENC_INITIALIZE_PARAMS *pEncoderParams) {
   AllocateInputBuffers(m_nEncoderBuffer);
 }
 
+bool NvEncoder::GetEncodeStats(NV_ENC_STAT *stat) const {
+  if (!m_hEncoder || !stat) {
+    return false;
+  }
+  memset(stat, 0, sizeof(*stat));
+  stat->version = NV_ENC_STAT_VER;
+  return m_nvenc.nvEncGetEncodeStats(m_hEncoder, stat) == NV_ENC_SUCCESS;
+}
+
 void NvEncoder::DestroyEncoder() {
   if (!m_hEncoder) {
     return;

@@ -280,6 +280,9 @@ class NvEncoder {
   /* @brief Intra macroblock count of the most recently locked picture. */
   uint32_t GetLastIntraMbCount() const { return m_lastIntraMbCount; }
 
+  /* @brief Query the driver per-frame statistics (picture type, intra/inter MB counts). */
+  bool GetEncodeStats(NV_ENC_STAT *stat) const;
+
   uint32_t m_lastIntraMbCount = 0;
 
  protected:
