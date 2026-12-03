@@ -153,6 +153,69 @@ void ParserReadsHandcraftedBlock() {
   Check(epoch == 7, "parser: handcrafted epoch value");
 }
 
+// A frame that fragments into several RTP packets must carry one epoch on
+// every packet: the receiver stores it per frame, so a mixed frame would be
+// read as a sender bug rather than something to reconcile.
+void EpochStableAcrossFramePackets() {
+  minirtc::RtpPacketizerH264 packetizer(0x1234);
+  packetizer.SetRecoveryEpoch(true, 21);
+  std::vector<uint8_t> payload(5000, 0x41);
+
+  // Build() is the entry point that picks single-NAL versus FU-A; calling the
+  // single-NAL helper directly would not fragment at all.
+  auto packets = packetizer.Build(payload.data(), (uint32_t)payload.size(),
+                                  90000, true);
+  Check(packets.size() > 1, "frame: payload fragments into several packets");
+  bool all_same = true;
+  uint32_t first = 0;
+  for (size_t i = 0; i < packets.size(); ++i) {
+    uint32_t epoch = 0;
+    if (!packets[i]->GetRecoveryEpoch(&epoch)) {
+      all_same = false;
+      break;
+    }
+    if (i == 0) {
+      first = epoch;
+    } else if (epoch != first) {
+      all_same = false;
+    }
+  }
+  Check(all_same, "frame: every packet of a frame carries the same epoch");
+  Check(first == 21, "frame: epoch value preserved across fragments");
+}
+
+// The packetizer reports whatever it was told; advancing the epoch per key
+// frame is the sender's job, so a later call must be reflected on the wire.
+void EpochFollowsTheLatestCall() {
+  minirtc::RtpPacketizerH264 packetizer(0x1234);
+  std::vector<uint8_t> payload(64, 0x41);
+
+  packetizer.SetRecoveryEpoch(true, 30);
+  auto first = packetizer.BuildNalu(payload.data(), (uint32_t)payload.size(),
+                                    90000, true);
+  packetizer.SetRecoveryEpoch(true, 31);
+  auto second = packetizer.BuildNalu(payload.data(), (uint32_t)payload.size(),
+                                     90000, false);
+  if (first.empty() || second.empty()) {
+    Check(false, "epoch: packets built");
+    return;
+  }
+  uint32_t epoch = 0;
+  Check(first.front()->GetRecoveryEpoch(&epoch) && epoch == 30,
+        "epoch: first call value on the wire");
+  Check(second.front()->GetRecoveryEpoch(&epoch) && epoch == 31,
+        "epoch: later call value on the wire");
+
+  packetizer.SetRecoveryEpoch(false, 0);
+  auto third = packetizer.BuildNalu(payload.data(), (uint32_t)payload.size(),
+                                    90000, false);
+  if (third.empty()) {
+    Check(false, "epoch: packet built after disabling");
+    return;
+  }
+  Check(!third.front()->GetRecoveryEpoch(&epoch),
+        "epoch: disabling stops emitting the extension");
+}
 }  // namespace
 
 int main() {
@@ -162,6 +225,8 @@ int main() {
   ParserRejectsOverrun();
   ParserHandlesSinglePaddingByte();
   ParserReadsHandcraftedBlock();
+  EpochStableAcrossFramePackets();
+  EpochFollowsTheLatestCall();
 
   if (g_failures != 0) {
     std::printf("%d check(s) failed\n", g_failures);
