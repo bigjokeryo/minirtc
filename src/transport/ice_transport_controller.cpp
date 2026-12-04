@@ -2249,6 +2249,76 @@ void IceTransportController::FullIntraRequestAllVideoStreams() {
   }
 }
 
+// First-frame latency currently pays for encoder activation: the codec is
+// created lazily when the first admitted frame reaches the encode queue, so
+// MFT/NVENC session setup extends the first frame's submit-to-encode span.
+// The negotiated desktop resolution is known before any frame arrives, so
+// creation can be moved to transport readiness and overlapped with the wait
+// for the first capture frame instead. The first frame still passes through
+// PrepareEncodeResolutionForFrame, so a mismatch reconfigures exactly like a
+// settings change does today; nothing on the frame path becomes stricter.
+void IceTransportController::PreCreateVideoEncodersOnReady() {
+  if (!video_codec_configured_ || !task_queue_encode_ || !resolution_adapter_ ||
+      video_resolution_width_ <= 0 || video_resolution_height_ <= 0) {
+    return;
+  }
+
+  struct PrecreateTarget {
+    std::string channel_name;
+    std::weak_ptr<StreamContext> context;
+    uint64_t settings_generation;
+    int target_width;
+    int target_height;
+  };
+  std::vector<PrecreateTarget> targets;
+  {
+    std::shared_lock lock(stream_senders_mutex_);
+    for (const auto& [channel_name, context] : stream_senders_) {
+      if (!context || context->type != StreamType::kVideo ||
+          context->direction != StreamDirection::kSend || context->codec) {
+        continue;
+      }
+      const auto [source_width, source_height] = FitVideoResolution(
+          video_resolution_width_, video_resolution_height_,
+          video_resolution_width_, video_resolution_height_,
+          context->encoder_limits);
+      if (source_width <= 0 || source_height <= 0) continue;
+      const auto [target_width, target_height] = FitVideoResolution(
+          source_width, source_height,
+          context->target_width.value_or(source_width),
+          context->target_height.value_or(source_height), {},
+          resolution_adapter_->GetMaxPixelsForQuality());
+      if (target_width <= 0 || target_height <= 0) continue;
+      targets.push_back({channel_name, context,
+                         context->video_settings_generation, target_width,
+                         target_height});
+    }
+  }
+
+  for (auto& target : targets) {
+    task_queue_encode_->PostTask(
+        [weak_self = std::weak_ptr<IceTransportController>(shared_from_this()),
+         weak_context = target.context,
+         channel_name = target.channel_name,
+         settings_generation = target.settings_generation,
+         target_width = target.target_width,
+         target_height = target.target_height]() mutable {
+          auto self = weak_self.lock();
+          auto context = weak_context.lock();
+          if (!self || !context || !self->is_running_.load()) return;
+          if (context->codec) return;
+          {
+            std::shared_lock lock(self->stream_senders_mutex_);
+            if (self->video_send_paused_ ||
+                context->video_settings_generation != settings_generation) {
+              return;
+            }
+          }
+          self->CreateVideoCodec(context, target_width, target_height);
+        });
+  }
+}
+
 void IceTransportController::FullIntraRequest(uint32_t media_ssrc) {
   std::string channel_name;
   if (media_ssrc != 0) {
@@ -2671,6 +2741,9 @@ void IceTransportController::UpdateMediaTransportState() {
     // Arm every video stream before publishing readiness to capture threads.
     // Repeated ICE READY notifications must not request extra key frames.
     FullIntraRequestAllVideoStreams();
+    // Encoder activation overlaps the wait for the first capture frame
+    // instead of extending the first frame's submit-to-encode span.
+    PreCreateVideoEncodersOnReady();
     if (link_began_ms_.load() >= 0) {
       const auto now_ms = webrtc_clock_->CurrentTime().ms();
       const auto ice_ms = ice_ready_ms_.load();

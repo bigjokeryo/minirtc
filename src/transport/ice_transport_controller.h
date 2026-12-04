@@ -146,6 +146,10 @@ class IceTransportController
   void FullIntraRequest(uint32_t media_ssrc);
   void FullIntraRequestAllVideoStreams();
 
+  // Moves send-side codec creation off the first-frame critical path by
+  // pre-creating encoders once the transport becomes ready.
+  void PreCreateVideoEncodersOnReady();
+
   void UpdateNetworkAvaliablity(bool network_available);
   void SetRelayPath(bool relay_path);
 
