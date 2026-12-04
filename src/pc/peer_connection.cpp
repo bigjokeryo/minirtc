@@ -224,6 +224,10 @@ int PeerConnection::Init(PeerConnectionParams params) {
         reader.GetInteger("transport", "adaptive_recovery_retries", 0));
     transport_tuning.recovery_epoch_extension = static_cast<int>(
         reader.GetInteger("transport", "recovery_epoch_extension", 0));
+    transport_tuning.encoder_min_qp = static_cast<int>(
+        reader.GetInteger("transport", "encoder_min_qp", 0));
+    transport_tuning.encoder_max_qp = static_cast<int>(
+        reader.GetInteger("transport", "encoder_max_qp", 0));
     starting_bitrates.direct_bps = StartingBitrates::Parse(
         reader.Get("bandwidth", "direct_start_bitrate_bps", ""),
         defaults.direct_bps);

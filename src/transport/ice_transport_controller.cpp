@@ -116,6 +116,12 @@ IceTransportController::IceTransportController(
   if (transport_tuning_.keyframe_interval_frames > 0) {
     media_config_.key_frame_interval = transport_tuning_.keyframe_interval_frames;
   }
+  if (transport_tuning_.encoder_min_qp > 0) {
+    media_config_.min_qp = transport_tuning_.encoder_min_qp;
+  }
+  if (transport_tuning_.encoder_max_qp > 0) {
+    media_config_.max_qp = transport_tuning_.encoder_max_qp;
+  }
 }
 
 IceTransportController::~IceTransportController() {

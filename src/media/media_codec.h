@@ -88,6 +88,8 @@ class MediaCodecConfig {
         min_frame_rate(MINIRTC_MIN_FRAME_RATE),
         max_frame_rate(MINIRTC_MAX_FRAME_RATE),
         key_frame_interval(MINIRTC_KEY_FRAME_INTERVAL),
+        min_qp(0),
+        max_qp(0),
         max_payload_size(MINIRTC_MAX_PAYLOAD_SIZE),
         video_content_type(MiniRtcVideoContentType::ScreenContent),
         video_degradation_preference(
@@ -111,6 +113,11 @@ class MediaCodecConfig {
   int min_frame_rate;
   int max_frame_rate;
   int key_frame_interval;
+  // OpenH264 QP bounds for screen content. 0 keeps the encoder defaults
+  // (iMinQp 18 / iMaxQp 34); set through TransportTuning::encoder_min_qp /
+  // encoder_max_qp.
+  int min_qp;
+  int max_qp;
   int max_payload_size;
   MiniRtcVideoContentType video_content_type;
   MiniRtcVideoDegradationPreference video_degradation_preference;

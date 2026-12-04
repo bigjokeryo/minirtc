@@ -633,8 +633,11 @@ typedef struct {
   ///   packets as a two-byte RTP header extension (fixed id 32). 0 -> off, so
   ///   packets stay byte-identical to an older peer. Only the H.264 packetizer
   ///   emits it, and it is never combined with abs-send-time.
+  /// - encoder_min_qp / encoder_max_qp: OpenH264 encoder QP bounds for screen
+  ///   content (0 -> 18/34). Applies to the software encoder only; hardware
+  ///   encoders keep their own rate control.
   ///
-  /// INI mode reads the same nine keys from the [transport] section.
+  /// INI mode reads the same eleven keys from the [transport] section.
   int keyframe_interval_frames;
   int nack_max_retries;
   int frame_assembly_timeout_ms;
@@ -644,6 +647,8 @@ typedef struct {
   int pacer_queue_time_limit_ms;
   int adaptive_recovery_retries;
   int recovery_epoch_extension;
+  int encoder_min_qp;
+  int encoder_max_qp;
 } MiniRtcParams;
 
 /// Parameters updated together by MiniRtcUpdateConnectionParams.

@@ -112,14 +112,19 @@ int OpenH264Encoder::InitEncoderParams(int width, int height) {
   encoder_params_.uiIntraPeriod = key_frame_interval_;
   encoder_params_.eSpsPpsIdStrategy = SPS_LISTING;
   encoder_params_.uiMaxNalSize = max_payload_size_;
-  encoder_params_.iMinQp = 18;
-  encoder_params_.iMaxQp = 34;
-  // Threading model: use auto.
-  //  0: auto (dynamic imp. internal encoder)
-  //  1: single thread (default value)
-  // >1: number of threads
+  encoder_params_.iMinQp = min_qp_;
+  encoder_params_.iMaxQp = max_qp_;
+  // Threading model: scale the slice-thread budget with the frame size
+  // instead of the host CPU. Every extra thread costs slice overhead and
+  // cache pressure inside the per-frame encode call, which a 60 fps screen
+  // session pays sixty times a second; 1080p needs 2 threads, 4K needs 4.
+  const int pixel_threads =
+      std::clamp(static_cast<int>(width) * static_cast<int>(height) / 1500000,
+                 2, 4);
+  const int hw_threads =
+      static_cast<int>(std::thread::hardware_concurrency()) / 2;
   encoder_params_.iMultipleThreadIdc =
-      std::min((int)std::thread::hardware_concurrency() / 2, 8);
+      std::min(pixel_threads, std::max(1, hw_threads));
   // The base spatial layer 0 is the only one we use.
   encoder_params_.sSpatialLayers[0].iVideoWidth = encoder_params_.iPicWidth;
   encoder_params_.sSpatialLayers[0].iVideoHeight = encoder_params_.iPicHeight;
@@ -177,6 +182,13 @@ int OpenH264Encoder::Init(const MediaCodecConfig& config) {
   frame_width_ = width;
   frame_height_ = height;
   key_frame_interval_ = config.key_frame_interval;
+  min_qp_ = config.min_qp > 0 ? config.min_qp : 18;
+  max_qp_ = config.max_qp > 0 ? config.max_qp : 34;
+  min_qp_ = std::clamp(min_qp_, 10, 51);
+  max_qp_ = std::clamp(max_qp_, min_qp_, 51);
+  if (config.min_qp > 0 || config.max_qp > 0) {
+    LOG_INFO("OpenH264 QP range: min={} max={}", min_qp_, max_qp_);
+  }
   max_bitrate_ = config.max_bitrate;
   target_bitrate_ =
       ClampEncoderTargetBitrate(config.init_bitrate, max_bitrate_);

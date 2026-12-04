@@ -63,6 +63,8 @@ class OpenH264Encoder : public MediaCodec {
   uint32_t frame_width_ = 3840;
   uint32_t frame_height_ = 2160;
   int key_frame_interval_ = 3000;
+  int min_qp_ = 18;
+  int max_qp_ = 34;
   int target_bitrate_ = MINIRTC_INIT_BITRATE;
   int max_bitrate_ = kDefaultMaxEncoderBitrateBps;
   int max_payload_size_ = 1150;
