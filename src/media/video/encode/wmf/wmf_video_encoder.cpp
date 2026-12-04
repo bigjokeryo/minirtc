@@ -409,6 +409,13 @@ class WmfVideoEncoder::Impl {
     hr = SetUint(api_.Get(), CODECAPI_AVEncCommonRateControlMode,
                  eAVEncCommonRateControlMode_CBR);
     if (FAILED(hr)) return hr;
+    if (config_.min_qp > 0 || config_.max_qp > 0) {
+      // CBR hardware MFTs take no QP ceilings; make the ignored knob visible
+      // instead of failing silently.
+      LOG_INFO("WMF hardware encoder ignores QP range (min={} max={}): "
+               "CBR rate control; use bitrate caps instead",
+               config_.min_qp, config_.max_qp);
+    }
 #ifdef CODECAPI_AVEncVideoEnableSpatialAdaptiveQuantization
     if (applied_tuning && config_.UseDesktopRealtimeRateControl() &&
         api_->IsSupported(&CODECAPI_AVEncVideoEnableSpatialAdaptiveQuantization) == S_OK) {
