@@ -3174,7 +3174,7 @@ bool IceTransportController::InstallSrtpSessions() {
 
 int IceTransportController::UpdateVideoBitrateLimit(int max_bitrate_bps) {
   if (!is_running_.load() || !task_queue_cc_ || max_bitrate_bps < 0 ||
-      max_bitrate_bps > 100'000'000) return -1;
+      max_bitrate_bps > 500'000'000) return -1;
   std::weak_ptr<IceTransportController> weak = shared_from_this();
   return task_queue_cc_->PostTask([weak, max_bitrate_bps] {
     auto self = weak.lock();

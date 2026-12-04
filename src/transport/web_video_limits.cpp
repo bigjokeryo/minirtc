@@ -54,7 +54,10 @@ std::optional<WebVideoLimits> WebVideoLimits::FromAv1Answer(
     int index;
     WebVideoLimits limits;
   } levels[] = {
-      {14, {8912896, 1069547520, 60000000, {8192, 4352}, 52}},
+      // CrossDesk raises the bitrate ceiling of the advertised level: the
+      // user-requested bitrate is enforced by the encoder and network budget,
+      // not by the codec level negotiated with our own client.
+      {14, {8912896, 1069547520, 500000000, {8192, 4352}, 52}},
       {13, {8912896, 534773760, 40000000, {8192, 4352}, 51}},
       {12, {8912896, 267386880, 30000000, {8192, 4352}, 50}},
       {9, {2359296, 141557760, 20000000, {6144, 3456}, 41}},
@@ -97,7 +100,7 @@ std::optional<WebVideoLimits> WebVideoLimits::FromHevcAnswer(
       {120, {2228224, 66846720, 12000000}},
       {123, {2228224, 133693440, 20000000}},
       {150, {8912896, 267386880, 25000000}},
-      {153, {8912896, 534773760, 40000000}},
+      {153, {8912896, 534773760, 500000000}},
   };
   const int receive_level = std::min(153, std::max(level, max_recv_level));
   for (const auto& entry : levels)
