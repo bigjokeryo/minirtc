@@ -9,4 +9,4 @@ thirdparty/ffmpeg/lib/*
 
 # VSCode cache
 .vscode
-projectx.code-workspace
+projectx.code-workspacelogs/
