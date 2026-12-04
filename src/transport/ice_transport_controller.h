@@ -28,6 +28,7 @@
 #include "clock/system_clock.h"
 #include "congestion_control.h"
 #include "congestion_control_feedback.h"
+#include "decode_latency_meter.h"
 #include "data_channel_receive.h"
 #include "data_channel_send.h"
 #include "encoder_input_timing.h"
@@ -437,6 +438,11 @@ class IceTransportController
     std::atomic<bool> first_decoded_frame_seen{false};
     std::atomic<int> decode_inputs_without_output{0};
     int64_t last_decode_stall_request_ms = 0;
+    // Submit-to-decoded-output latency; the decoded-frame callback may run on
+    // the decoder's own thread, so the meter locks internally and the log
+    // throttle is atomic.
+    DecodeLatencyMeter decode_latency;
+    std::atomic<int64_t> decode_latency_log_ms{0};
 
     void FinishStartupKeyframe() {
       startup_keyframe_pending = false;

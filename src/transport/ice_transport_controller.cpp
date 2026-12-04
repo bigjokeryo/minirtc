@@ -3030,16 +3030,40 @@ void IceTransportController::OnReceiveCompleteFrame(
         reservation->backlog->pending > kMaxDecodeBacklog) {
       codec->RecoverAtKeyFrame();
     }
+    const int64_t decode_submit_us = self->clock_->CurrentTimeUs();
     int num_frame_returned = codec->Decode(
         std::move(received_frame),
         [weak_self, on_receive_video, remote_user_id, channel_name,
          user_data, weak_context = std::weak_ptr<StreamContext>(stream_context),
+         decode_submit_us,
          reservation = std::move(reservation)](const DecodedFrame* decoded_frame) {
           auto stream_context = weak_context.lock();
           if (!decoded_frame || !stream_context) return;
           // Asynchronous decoders deliver here on their own thread, so keep
           // the reset atomic rather than tied to the Decode call.
           stream_context->decode_inputs_without_output.store(0, std::memory_order_relaxed);
+          if (auto owner = weak_self.lock()) {
+            const int64_t decoded_at_us = owner->clock_->CurrentTimeUs();
+            const int64_t pipeline_us = decoded_at_us - decode_submit_us;
+            if (pipeline_us >= 0) {
+              const int64_t now_ms = decoded_at_us / 1000;
+              stream_context->decode_latency.Add(now_ms, pipeline_us,
+                                                 DecodeLatencyMeter::kWindowMs);
+              int64_t last_log =
+                  stream_context->decode_latency_log_ms.load(std::memory_order_relaxed);
+              if (now_ms - last_log >= DecodeLatencyMeter::kWindowMs &&
+                  stream_context->decode_latency_log_ms.compare_exchange_strong(
+                      last_log, now_ms, std::memory_order_relaxed)) {
+                double average_ms = 0, p95_ms = 0;
+                size_t samples = 0;
+                stream_context->decode_latency.Summary(
+                    now_ms, DecodeLatencyMeter::kWindowMs, &average_ms, &p95_ms,
+                    &samples);
+                LOG_INFO("Decode pipeline: channel={} avg_ms={:.1f} p95_ms={:.1f} samples={}",
+                         channel_name, average_ms, p95_ms, samples);
+              }
+            }
+          }
           const int64_t decoded_us = decoded_frame->DecodedTimestamp();
           int64_t last = stream_context->last_decode_us.load(std::memory_order_relaxed);
           while (decoded_us > last &&
