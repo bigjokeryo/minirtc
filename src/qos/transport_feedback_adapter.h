@@ -164,6 +164,11 @@ class TransportFeedbackAdapter {
       recently_acknowledged_packets_in_order_;
   uint64_t acknowledgment_generation_ = 0;
   FecFeedbackTracker fec_feedback_;
+  // A feedback report that arrives after its send-time history was pruned
+  // produces one warning per report, which floods the log for the whole
+  // session. Aggregate them and report at most once per interval instead.
+  int64_t failed_lookups_since_log_ = 0;
+  int64_t last_failed_lookup_log_ms_ = 0;
 };
 
 }  // namespace webrtc

@@ -283,10 +283,24 @@ TransportFeedbackAdapter::ProcessCongestionControlFeedback(
   }
 
   if (failed_lookups > 0) {
-    LOG_WARN(
-        "Failed to lookup send time for {} packet{}. Packets reordered or "
-        "send time history too small?",
-        failed_lookups, (failed_lookups > 1 ? "s" : ""));
+    failed_lookups_since_log_ += failed_lookups;
+  }
+  if (failed_lookups_since_log_ > 0) {
+    const int64_t now_ms = feedback_receive_time.ms();
+    constexpr int64_t kFailedLookupLogIntervalMs = 5000;
+    if (last_failed_lookup_log_ms_ == 0 ||
+        now_ms - last_failed_lookup_log_ms_ >= kFailedLookupLogIntervalMs) {
+      LOG_WARN(
+          "Failed to lookup send time for {} packet{} in the last {} ms. "
+          "Packets reordered or send time history too small?",
+          failed_lookups_since_log_,
+          (failed_lookups_since_log_ > 1 ? "s" : ""),
+          last_failed_lookup_log_ms_ == 0
+              ? 0
+              : now_ms - last_failed_lookup_log_ms_);
+      last_failed_lookup_log_ms_ = now_ms;
+      failed_lookups_since_log_ = 0;
+    }
   }
   if (duplicate_feedbacks > 0) {
     LOG_DEBUG("Ignoring {} duplicate packet feedback{}.", duplicate_feedbacks,
