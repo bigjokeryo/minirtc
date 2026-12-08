@@ -4583,6 +4583,45 @@ void IceTransportController::UpdateFecProtection() {
     if (limit > 0 && controller_ && controller_->IsLanDirectLowLatencyActive()) {
       video_budget = std::max<int64_t>(video_budget, limit);
     }
+    // Static-budget hold. GCC idles far below the demonstrated capacity once
+    // traffic stops (a quiet desktop collapses the estimate within seconds),
+    // and the next small refresh is then encoded at the collapsed target —
+    // the reported "static window blurs, then clears on motion" cycle. Track
+    // the peak budget observed while the path is provably clean (no
+    // congestion, short pacer queue, low estimate loss) and keep the budget
+    // at that peak for a while. The hold refreshes itself: while it is
+    // applied, the encoded refresh frames exercise the path, and as long as
+    // they come back clean the trust window extends. Any congestion signal
+    // stops both the extension and the hold, restoring GCC authority; a user
+    // limit always caps the hold.
+    constexpr int64_t kStaticBudgetHoldMaxQueueMs = 50;
+    constexpr double kStaticBudgetHoldMaxLossRatio = 0.02;
+    constexpr int64_t kStaticBudgetHoldTtlMs = 120000;
+    const bool hold_link_healthy =
+        !is_congested_.load() &&
+        queue_ms <= kStaticBudgetHoldMaxQueueMs &&
+        (!video_network_estimate_ ||
+         video_network_estimate_->loss_rate_ratio <=
+             kStaticBudgetHoldMaxLossRatio);
+    if (hold_link_healthy) {
+      if (video_budget > static_budget_hold_bps_)
+        static_budget_hold_bps_ = video_budget;
+    }
+    const int64_t hold_bps =
+        limit > 0 ? std::min<int64_t>(static_budget_hold_bps_, limit)
+                  : static_budget_hold_bps_;
+    if (hold_bps > 0) {
+      const bool hold_alive = static_budget_hold_until_ms_ > now_ms;
+      // Extension evidence is the path carrying (near-)hold-rate traffic
+      // cleanly: either GCC itself is back at the peak, or the hold is
+      // engaged and its refresh frames are exercising the link. An expired
+      // hold plus an idle estimate proves nothing and must not re-arm.
+      const bool budget_at_hold = video_budget >= hold_bps - hold_bps / 10;
+      if (hold_link_healthy && (budget_at_hold || hold_alive))
+        static_budget_hold_until_ms_ = now_ms + kStaticBudgetHoldTtlMs;
+      if (static_budget_hold_until_ms_ > now_ms)
+        video_budget = std::max<int64_t>(video_budget, hold_bps);
+    }
     const int64_t share = video_budget / std::max(1, videos);
     for (const auto &item : stream_senders_) {
       const auto &c = item.second;
