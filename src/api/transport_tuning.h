@@ -29,7 +29,8 @@ struct TransportTuning {
   int nack_max_retries = 0;
 
   // Hard cap on the time a single frame may spend in assembly, regardless of
-  // the RTT-derived hard deadline.  0 -> kMaxFrameAssemblyMs (1500 ms).
+  // the RTT-derived hard deadline. 0 -> FrameAssemblyLimitMs (key frames
+  // 5000 ms, delta frames 1500 ms).
   int frame_assembly_timeout_ms = 0;
 
   // Frame recovery deadlines. 0 -> the RTT-derived formulas in

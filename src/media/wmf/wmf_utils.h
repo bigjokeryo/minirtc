@@ -23,16 +23,16 @@
 #include <type_traits>
 #include <vector>
 
-#include "minirtc.h"
+#include "media_codec.h"
 
 namespace minirtc::wmf {
 using Microsoft::WRL::ComPtr;
 
-inline const GUID& VideoSubtype(MiniRtcVideoCodec codec) {
+inline const GUID& VideoSubtype(VideoCodecType codec) {
   switch (codec) {
-    case MiniRtcVideoCodec::AV1: return MFVideoFormat_AV1;
-    case MiniRtcVideoCodec::H265: return MFVideoFormat_HEVC;
-    case MiniRtcVideoCodec::H264: return MFVideoFormat_H264;
+    case VideoCodecType::AV1: return MFVideoFormat_AV1;
+    case VideoCodecType::H265: return MFVideoFormat_HEVC;
+    case VideoCodecType::H264: return MFVideoFormat_H264;
   }
   return GUID_NULL;
 }
@@ -49,7 +49,7 @@ class CodecThread {
   HRESULT Status() const { return status_; }
 
   template <typename F>
-  auto Call(F&& function) -> std::invoke_result_t<F> {
+  auto Submit(F&& function) -> std::future<std::invoke_result_t<F>> {
     using Result = std::invoke_result_t<F>;
     auto task = std::make_shared<std::packaged_task<Result()>>(
         std::forward<F>(function));
@@ -59,7 +59,12 @@ class CodecThread {
       tasks_.push([task] { (*task)(); });
     }
     ready_.notify_one();
-    return result.get();
+    return result;
+  }
+
+  template <typename F>
+  auto Call(F&& function) -> std::invoke_result_t<F> {
+    return Submit(std::forward<F>(function)).get();
   }
 
  private:

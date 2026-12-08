@@ -36,7 +36,7 @@
 | Android arm64 | H.264 / AV1：MediaCodec，失败回退 OpenH264 / SVT-AV1 | H.265：MediaCodec 硬解。H.264 / AV1：MediaCodec，失败回退 OpenH264 / dav1d |
 | HarmonyOS arm64（开发版） | H.264：OpenH264；AV1：SVT-AV1 | H.265：OHCodec 硬解。H.264 / AV1 原生解码，失败回退 OpenH264 / dav1d |
 
-创建原生连接时，向 `MiniRtcCreatePeerWithVideoCodec` 传入 `MiniRtcVideoCodec::H265` 即可优先使用 HEVC Main（8 位 4:2:0）。要将后续连接切换到 HEVC，可调用 `MiniRtcUpdateConnectionParams`，在参数中指定 `video_codec = MiniRtcVideoCodec::H265`，启用硬件加速，并传入所需的 TURN 模式和桌面编码模式。发送视频流需要 HEVC 硬编，接收解码帧需要 HEVC 硬解。Windows 可使用 Media Foundation 硬件编码器和支持 D3D11 的 HEVC 解码器（如 HEVC 视频扩展），启用 CUDA 构建时也可使用 NVENC/NVDEC。macOS 使用 VideoToolbox，Linux 使用 NVENC/NVDEC。默认使用 H.264，与旧版对端协商时也可回退到 H.264。
+创建原生连接时，向 `MiniRtcCreatePeerWithVideoCodec` 传入 `MiniRtcVideoCodec::H265` 即可优先使用 HEVC Main（8 位 4:2:0）。要将后续连接切换到 HEVC，可调用 `MiniRtcUpdateConnectionParams`，在参数中指定 `video_codec = MiniRtcVideoCodec::H265`，启用硬件加速，并传入所需的 TURN 模式和桌面编码模式。发送视频流需要 HEVC 硬编，接收解码帧需要 HEVC 硬解。Windows 可使用 Media Foundation 硬件编码器和支持 D3D11 的 HEVC 解码器（如 HEVC 视频扩展），启用 CUDA 构建时也可使用 NVENC/NVDEC。macOS 使用 VideoToolbox，Linux 使用 NVENC/NVDEC。默认使用 H.264，与旧版对端协商时也可回退到 H.264。若要固定使用 H.264，可传入 `MiniRtcVideoCodec::H264Only`，即使对端优先选择 HEVC 或 AV1 也会使用 H.264。
 
 SVT-AV1 软件编码在「平衡」模式下，目标超过 60 FPS 时使用 M10，目标不超过 60 FPS 时使用 M8。「帧率优先」使用 M10，「画质优先」使用 M8。M10 以部分压缩效率换取编码速度，实际帧率取决于画面内容与 CPU 性能。
 
@@ -44,9 +44,17 @@ SVT-AV1 软件编码在「平衡」模式下，目标超过 60 FPS 时使用 M10
 
 原生输出随后端使用 CPU NV12、CUDA NV12、Apple `CVPixelBuffer` 或 Android MediaCodec 缓冲区，不代表每条路径都零拷贝。详见 [编码工厂](src/media/video/encode/video_encoder_factory.cpp)、[解码工厂](src/media/video/decode/video_decoder_factory.cpp) 和 [帧生命周期](docs/INTEGRATION.md#frames)。
 
+### Windows AMD AMF 编码
+
+Windows x64 构建可通过 `xmake f --AMD_AMF_SDK_DIR=<AMF SDK 仓库路径>` 启用原生 AMF。已验证 SDK `v1.4.35`。AMF 运行时由 AMD 显卡驱动提供。收到 AMD 采集设备的 D3D11 NV12 纹理后，编码工厂尝试在同一设备上使用 AMF 编码 H.264、HEVC 或 AV1。初始化或编码失败时优先回退到同一采集设备的 WMF，随后使用既有的 Windows 回退路径。
+
 ### Windows Media Foundation 编码缓冲
 
-ScreenContent 的可选 `CODECAPI_AVEncCommonBufferSize` 配置与平均码率、真实 PTS、无 B 帧和发送准入相互独立。以下环境变量须在启动进程前设置：
+Intel Quick Sync 编码 H.264 和 H.265 桌面画面时，由驱动决定缓冲大小。如果驱动用 `S_FALSE` 拒绝运行中调整码率，MiniRTC 会合并调节请求，在两帧之间应用新码率，再以关键帧恢复输出。
+
+在「画质优先」模式下，当可用码率不足以支撑所选分辨率和帧率时，Quick Sync 会降低编码帧率，为每帧保留更多细节。H.265 的目标码率升至启动码率的三倍或降至三分之一时，编码器会在后台准备新的 H.265 流以更新关键帧预算。准备期间，原有流继续出帧，带宽下降时会拉大发帧间隔。带宽和采集帧率恢复后，编码帧率会随之提高，最高可回到设定的采集帧率。在「平衡」模式下，Quick Sync H.265 在码率受限时保留更高的帧率。原生 H.265 连接同时选择「高」画质时，会为桌面文字保留更多像素，并在发送队列有余量时允许较大的恢复关键帧。
+
+其他 Media Foundation 桌面编码器可在进程启动前通过以下变量设置 `CODECAPI_AVEncCommonBufferSize`。缓冲大小与平均码率、发送准入分别控制。
 
 | 变量 | 行为 |
 | --- | --- |

@@ -1,6 +1,7 @@
 #include "minirtc_inner.h"
 #include "video_frame_rate.h"
 
+#include <cstring>
 #include <iostream>
 #include <nlohmann/json.hpp>
 
@@ -37,7 +38,7 @@ MiniRtcPeerPtr* MiniRtcCreatePeerWithLogDirectory(const MiniRtcParams* params,
 
 MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(const MiniRtcParams* params,
     const char* log_directory, MiniRtcVideoCodec codec) {
-  if (codec > MiniRtcVideoCodec::H265) return nullptr;
+  if (codec > MiniRtcVideoCodec::H264Only) return nullptr;
   if (!params) {
     std::cerr << "Params is null" << std::endl;
     return nullptr;
@@ -117,6 +118,17 @@ MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(const MiniRtcParams* params,
   peer_ptr->pc_params.user_data = params->user_data;
 
   return peer_ptr;
+}
+
+MiniRtcPeerPtr* MiniRtcCreatePeerWithSignalingProxy(const MiniRtcParams* params,
+    const char* log_directory, MiniRtcVideoCodec codec, const char* proxy) {
+  char normalized[MiniRtcSignalingProxyCapacity];
+  if (!proxy || MiniRtcNormalizeSignalingProxy(proxy, std::strlen(proxy),
+                                               normalized, sizeof(normalized)) != 0)
+    return nullptr;
+  auto* peer = MiniRtcCreatePeerWithVideoCodec(params, log_directory, codec);
+  if (peer) peer->pc_params.signaling_proxy = normalized;
+  return peer;
 }
 
 void MiniRtcDestroyPeer(MiniRtcPeerPtr** peer_ptr) {
@@ -242,11 +254,19 @@ int MiniRtcAddVideoStream(MiniRtcPeerPtr* peer_ptr, const char* stream_id) {
 }
 
 int MiniRtcAddAudioStream(MiniRtcPeerPtr* peer_ptr, const char* stream_id) {
-  if (!peer_ptr || !peer_ptr->peer_connection) {
-    LOG_ERROR("Peer connection not created");
+  return MiniRtcAddAudioStreamWithContentType(peer_ptr, stream_id,
+                                              MiniRtcAudioContentType::Speech);
+}
+
+int MiniRtcAddAudioStreamWithContentType(MiniRtcPeerPtr* peer_ptr,
+                                         const char* stream_id,
+                                         MiniRtcAudioContentType content_type) {
+  if (!peer_ptr || !peer_ptr->peer_connection || !stream_id || !*stream_id ||
+      (content_type != MiniRtcAudioContentType::Speech &&
+       content_type != MiniRtcAudioContentType::SystemAudio)) {
     return -1;
   }
-  return peer_ptr->peer_connection->AddAudioStream(stream_id);
+  return peer_ptr->peer_connection->AddAudioStream(stream_id, content_type);
 }
 
 int MiniRtcAddDataStream(MiniRtcPeerPtr* peer_ptr, const char* stream_id,
@@ -492,6 +512,11 @@ int MiniRtcSetAnnouncementCacheDirectory(MiniRtcPeerPtr* peer, const char* direc
 int MiniRtcVerifySignal(MiniRtcPeerPtr* peer) {
   if (!peer || !peer->peer_connection) return -1;
   return peer->peer_connection->VerifySignal();
+}
+
+int MiniRtcResumeSignal(MiniRtcPeerPtr* peer) {
+  if (!peer || !peer->peer_connection) return -1;
+  return peer->peer_connection->VerifySignal(true);
 }
 
 int MiniRtcReconnectSignal(MiniRtcPeerPtr* peer_ptr) {

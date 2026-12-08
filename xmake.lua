@@ -14,6 +14,12 @@ option("MINIRTC_ENABLE_AOM")
     set_description("Build the optional libaom codec backends (AV1 software fallback uses SVT-AV1 and dav1d)")
 option_end()
 
+option("AMD_AMF_SDK_DIR")
+    set_default("")
+    set_showmenu(true)
+    set_description("Enable Windows x64 AMD AMF encoding with this AMF SDK checkout")
+option_end()
+
 option("CUDA_DIR")
     set_default("")
     set_showmenu(true)
@@ -216,6 +222,9 @@ target("ice")
     set_kind("object")
     add_deps("log", "common", "ws")
     add_files("src/ice/*.cpp")
+    if is_plat("windows") then
+        add_syslinks("iphlpapi", {public = true})
+    end
     add_includedirs("src/ws", "src/ice", "src/api", {public = true})
     
 target("ws")
@@ -275,9 +284,21 @@ target("media")
     add_includedirs("src/shared")
     if is_harmony then
         add_files("src/media/video/decode/harmony/*.cpp")
-        add_syslinks("native_media_codecbase", "native_media_core", "native_media_vdec", "hilog_ndk.z", {public = true})
+        add_syslinks("native_media_codecbase", "native_media_core", "native_media_vdec", "native_image", "native_window", "hilog_ndk.z", {public = true})
     end
     if is_os("windows") then
+        local amf_sdk = get_config("AMD_AMF_SDK_DIR")
+        if is_arch("x64") and amf_sdk and amf_sdk ~= "" then
+            local amf_include = path.join(amf_sdk, "amf/public/include")
+            on_load(function ()
+                local sdk = get_config("AMD_AMF_SDK_DIR")
+                assert(os.isfile(path.join(sdk, "amf/public/include/components/VideoEncoderAV1.h")),
+                    "AMD_AMF_SDK_DIR must point to an AMD AMF SDK checkout (tested with v1.4.35)")
+            end)
+            add_sysincludedirs(amf_include)
+            add_defines("MINIRTC_USE_AMF=1")
+            add_files("src/media/video/encode/amf/*.cpp")
+        end
         add_files("src/media/wmf/*.cpp",
         "src/media/video/encode/wmf/*.cpp",
         "src/media/video/encode/*.cpp",
@@ -294,7 +315,7 @@ target("media")
         "src/media/video/decode/openh264",
         "src/media/video/encode/avt",
         "src/media/video/decode/dav1d", {public = true})
-        add_syslinks("d3d11", "dxgi", "dxguid", "mfplat", "mf", "mfuuid",
+        add_syslinks("d3d11", "dxgi", "dxguid", "gdi32", "cfgmgr32", "mfplat", "mf", "mfuuid",
             "wmcodecdspuuid", "ole32", "oleaut32", "strmiids", {public = true})
         if is_config("USE_CUDA", true) then
             add_files("src/media/video/encode/nvcodec/*.cpp",
@@ -470,3 +491,17 @@ target("minirtc_nvenc_intra_refresh_decode_spike")
         add_linkdirs("thirdparty/nvcodec/lib/x64")
         add_links("nvencodeapi")
     end
+-- No sockets or signaling credentials are needed for the TURN policy contract.
+target("turn_policy_test")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/ice/turn_policy_test.cpp")
+    add_includedirs("src/api", "src/ice")
+    add_packages("nlohmann_json")
+
+target("turn_relay_probe")
+    set_kind("binary")
+    set_default(false)
+    add_files("tests/ice/turn_relay_probe.cpp")
+    add_includedirs("src/api")
+    add_packages("libnice")

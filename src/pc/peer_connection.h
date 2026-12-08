@@ -54,6 +54,7 @@ typedef struct {
   bool use_cfg_file;
   const char* cfg_path;
 
+  std::string signaling_proxy;
   const char* signal_server_ip;
   int signal_server_port;
   bool hardware_acceleration;
@@ -113,7 +114,7 @@ class PeerConnection {
                       const std::string& remote_user_id);
 
   int AddVideoStream(const char* stream_id);
-  int AddAudioStream(const char* stream_id);
+  int AddAudioStream(const char* stream_id, MiniRtcAudioContentType content_type);
   int AddDataStream(const char* stream_id, bool reliable);
 
   int ReleaseAllIceTransmission();
@@ -159,7 +160,7 @@ class PeerConnection {
   }
   int SendSignalMessage(const char* message, size_t size);
 
-  int VerifySignal();
+  int VerifySignal(bool after_resume = false);
   int ForceSignalReconnect();
 
  private:

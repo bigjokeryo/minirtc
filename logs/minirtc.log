@@ -1,0 +1,3 @@
+[2026-12-04 05:59:08.083] [minirtc] [info] Logger initialized
+[2026-12-04 05:59:08.083] [minirtc] [warning] [rtp_packet.cpp:162] RtpPacket::Parse: two-byte extension data is too large
+[2026-12-04 05:59:08.083] [minirtc] [warning] [rtp_packet.cpp:28] RtpPacket::Build: parse failed

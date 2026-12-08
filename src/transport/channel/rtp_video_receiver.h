@@ -153,7 +153,7 @@ class RtpVideoReceiver : public ThreadBase {
     int64_t hard_deadline_ms;
   };
   FrameRecoveryTiming GetFrameRecoveryTiming();
-  int64_t FrameAssemblyTimeoutMs() const;
+  int64_t FrameAssemblyTimeoutMs(bool keyframe) const;
   void MaybeLogRecoveryStats(bool force = false);
   void MaybeRetryKeyFrameRequest();
   bool IsReceivingKeyFrame();
@@ -235,9 +235,6 @@ class RtpVideoReceiver : public ThreadBase {
 
  private:
   std::shared_ptr<IOStatistics> io_statistics_ = nullptr;
-  uint32_t last_recv_bytes_ = 0;
-  uint32_t total_rtp_packets_recv_ = 0;
-  uint32_t total_rtp_payload_recv_ = 0;
 
   std::mutex nack_mtx_;
   // Retry budget currently pushed into the NACK requester when

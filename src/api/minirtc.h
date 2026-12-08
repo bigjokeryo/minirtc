@@ -111,7 +111,27 @@ enum MiniRtcTurnMode : uint8_t {
   MiniRtcTurnForceUdp,
   /// Relay-only candidates using TURN/TCP.
   MiniRtcTurnForceTcp,
+  /// Relay-only candidates using all server-issued TURN transports (UDP preferred).
+  MiniRtcTurnForceUdpTcp,
 };
+
+/// Validate before narrowing a persisted or IPC integer to the uint8_t enum.
+inline constexpr bool MiniRtcIsValidTurnMode(int64_t mode)
+{
+    return mode >= MiniRtcTurnDisabled && mode <= MiniRtcTurnForceUdpTcp;
+}
+
+/// Candidate policy is independent of the available server-issued transports.
+inline constexpr bool MiniRtcIsRelayOnly(MiniRtcTurnMode mode)
+{
+    return mode == MiniRtcTurnForceUdp || mode == MiniRtcTurnForceTcp || mode == MiniRtcTurnForceUdpTcp;
+}
+
+inline constexpr const char *MiniRtcTurnModeName(MiniRtcTurnMode mode)
+{
+    constexpr const char *names[] = {"disabled", "auto_udp_tcp", "force_udp", "force_tcp", "force_udp_tcp"};
+    return MiniRtcIsValidTurnMode(mode) ? names[mode] : "invalid";
+}
 
 /// Detailed join rejection category from signaling error_code or legacy reason.
 enum class MiniRtcJoinFailureKind : uint8_t {
@@ -153,12 +173,21 @@ enum MiniRtcVideoQuality {
 };
 
 /// Preferred native video codec. H.265 requires hardware HEVC Main encoding to send and decoding to receive.
-enum class MiniRtcVideoCodec : uint8_t { H264 = 0, AV1 = 1, H265 = 2 };
+enum class MiniRtcVideoCodec : uint8_t {
+  H264 = 0, AV1 = 1, H265 = 2,
+  H264Only = 3  ///< Negotiate only H.264, even if the other peer prefers another codec.
+};
 
 /// Encoding policy for desktop content. Zero selects the low-load policy.
 enum class MiniRtcDesktopEncodingMode : uint8_t {
   LowLoad = 0,        ///< Prefer lower encoder load when supported.
   EncoderDefault = 1  ///< Use the encoder's own rate-control settings.
+};
+
+/// Local encoder application for an outgoing audio stream; not signaled.
+enum class MiniRtcAudioContentType : uint8_t {
+  Speech = 0,       ///< Legacy voice-optimized mode (default).
+  SystemAudio = 1  ///< Playback/mixed audio without the speech input filter.
 };
 
 /// Content hint supplied to video encoding and adaptation logic.
@@ -197,6 +226,8 @@ enum MiniRtcNativeVideoFrameType : uint32_t {
   MiniRtcNativeVideoFrameD3D11Nv12 = 5,
   /// Decoded NV12 texture on the decoder device (Windows output).
   MiniRtcNativeVideoFrameD3D11DecodedNv12 = 6,
+  /// Output-only OHCodec buffer. See harmony_codec in the payload.
+  MiniRtcNativeVideoFrameHarmonyCodec = 7,
 };
 
 /// NV12 planes in CPU memory. Strides are bytes per row, including padding.
@@ -238,6 +269,12 @@ typedef struct {
 typedef union {
   MiniRtcCpuNv12Frame cpu_nv12;
   MiniRtcAndroidMediaCodecFrame android_media_codec;
+  /// render(owner, OHNativeWindow*) submits once. A null window detaches the
+  /// target even after submission. Releasing an unused token drops the frame.
+  struct {
+    int (*render)(void* owner, void* native_window);
+    const void* decoder;  /// Stable identity while any output token is retained.
+  } harmony_codec;
   MiniRtcCudaNv12Frame cuda_nv12;
   /// ID3D11Texture2D and its borrowed IDXGIResource::GetSharedHandle value.
   /// Readers acquire and release keyed mutex key 0 while accessing the pixels.
@@ -392,6 +429,13 @@ typedef struct MiniRtcNetTrafficStats {
   /// Both are empty for relay paths and before a pair is selected.
   char local_endpoint[64] = {};
   char remote_endpoint[64] = {};
+  /// Name of the latest captured stream if its hardware HEVC encoder stopped
+  /// after repeated timeouts. Otherwise empty.
+  char hevc_timeout_stream[128] = {};
+  /// Transport from this peer to the selected TURN allocation: UDP, TCP or TLS.
+  /// Empty before selection, on direct paths, or when only the remote peer relays.
+  /// This is not the relay candidate's peer-side transport or the proxy tunnel.
+  char relay_protocol[8] = {};
 } MiniRtcNetTrafficStats;
 
 // -----------------------------------------------------------------------------
@@ -766,6 +810,13 @@ MINIRTC_API MiniRtcPeerPtr* MiniRtcCreatePeerWithLogDirectory(
 MINIRTC_API MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(
     const MiniRtcParams* params, const char* log_directory, MiniRtcVideoCodec codec);
 
+/// Create a peer whose signaling connections use an HTTP CONNECT proxy.
+/// Empty proxy selects direct signaling. Returns nullptr for invalid proxy text.
+/// The proxy is copied during creation and reused for every signaling retry.
+MINIRTC_API MiniRtcPeerPtr* MiniRtcCreatePeerWithSignalingProxy(
+    const MiniRtcParams* params, const char* log_directory, MiniRtcVideoCodec codec,
+    const char* proxy);
+
 /**
  * @brief Read configuration and start asynchronous signaling/login.
  * @return -1 for an invalid peer; otherwise 0 in the current wrapper, which
@@ -868,6 +919,10 @@ MINIRTC_API int MiniRtcReconnectSignal(MiniRtcPeerPtr* peer_ptr);
  * login attempts and reconnect backoff continue on their original schedule. */
 MINIRTC_API int MiniRtcVerifySignal(MiniRtcPeerPtr* peer_ptr);
 
+/** Resume signaling after app suspension. Wake an ordinary reconnect delay or
+ * promptly probe an open socket. Preserve handshakes and server retry delays. */
+MINIRTC_API int MiniRtcResumeSignal(MiniRtcPeerPtr* peer_ptr);
+
 // -----------------------------------------------------------------------------
 // Stream registration
 // -----------------------------------------------------------------------------
@@ -882,9 +937,17 @@ MINIRTC_API int MiniRtcVerifySignal(MiniRtcPeerPtr* peer_ptr);
  */
 MINIRTC_API int MiniRtcAddVideoStream(MiniRtcPeerPtr* peer_ptr, const char* stream_id);
 
-/// Register an outgoing audio stream. Naming, timing, ownership, and return
-/// values follow MiniRtcAddVideoStream; send PCM using MiniRtcSendAudioFrame.
+/// Register an outgoing audio stream with the legacy Speech profile.
+/// Naming, timing, ownership, and return values follow MiniRtcAddVideoStream.
 MINIRTC_API int MiniRtcAddAudioStream(MiniRtcPeerPtr* peer_ptr, const char* stream_id);
+
+/// Register an outgoing audio stream with an explicit local encoder profile.
+/// Call before negotiation, with a unique stream name. The PCM format, Opus
+/// payload, and FEC negotiation are the same as for MiniRtcAddAudioStream.
+/// Returns -1 for an invalid peer, stream name, or content type.
+MINIRTC_API int MiniRtcAddAudioStreamWithContentType(
+    MiniRtcPeerPtr* peer_ptr, const char* stream_id,
+    MiniRtcAudioContentType content_type);
 
 /**
  * @brief Register an application-data stream before session negotiation.
@@ -1099,6 +1162,15 @@ MINIRTC_API int MiniRtcCloseDirectSession(MiniRtcPeerPtr* peer);
 /// output pointers return -1. Input is borrowed for the call and read by size.
 MINIRTC_API int MiniRtcParseSignalServerAddress(
     const char* input, size_t input_size, MiniRtcSignalServerAddress* output);
+
+/// Buffer size for a normalized HTTP proxy URL including the terminating NUL.
+enum { MiniRtcSignalingProxyCapacity = 272 };
+
+/// Normalize host:port or an http:// proxy URL. An empty input selects direct
+/// signaling. MiniRtcSignalingProxyCapacity accommodates every supported URL.
+/// Returns -1 for invalid input, credentials, paths, or insufficient space.
+MINIRTC_API int MiniRtcNormalizeSignalingProxy(
+    const char* input, size_t input_size, char* output, size_t output_capacity);
 
 /// Validate a numeric unicast direct-peer address and write canonical text with
 /// a numeric IPv6 scope. Link-local IPv6 requires a local zone. output_capacity
