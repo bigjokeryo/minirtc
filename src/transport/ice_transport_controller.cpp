@@ -4539,6 +4539,14 @@ void IceTransportController::UpdateFecProtection() {
     int64_t video_budget = std::max<int64_t>(0, target_bitrate_ - other);
     const int limit = video_bitrate_limit_bps_;
     if (limit > 0) video_budget = std::min<int64_t>(video_budget, limit);
+    // An explicit user budget must win on a verified healthy host-direct LAN.
+    // The congestion estimate can idle far below the budget once traffic goes
+    // quiet, and the next static refresh would then be encoded at the
+    // collapsed target. The LAN policy drops out immediately on congestion,
+    // loss, or RTT growth, restoring the GCC target.
+    if (limit > 0 && controller_ && controller_->IsLanDirectLowLatencyActive()) {
+      video_budget = std::max<int64_t>(video_budget, limit);
+    }
     const int64_t share = video_budget / std::max(1, videos);
     for (const auto &item : stream_senders_) {
       const auto &c = item.second;
@@ -4577,6 +4585,15 @@ void IceTransportController::UpdateFecProtection() {
       }
       config.version = version;
       c->fec_protection = config;
+      if (log && active) {
+        LOG_INFO(
+            "Video budget: stream={} gcc_bps={} limit_bps={} share_bps={} "
+            "media_bps={} rtt_ms={} queue_ms={} lan_direct={} freeze={}",
+            item.first, target_bitrate_, limit, share,
+            config.media_bitrate_bps, rtt_ms, queue_ms,
+            controller_ && controller_->IsLanDirectLowLatencyActive(),
+            c->freeze_resolution);
+      }
       if (log && active) {
         const auto auxiliary = fec_feedback_snapshots_.find(rtx);
         const int64_t sent_repairs =
