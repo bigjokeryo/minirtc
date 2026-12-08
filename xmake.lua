@@ -505,3 +505,14 @@ target("turn_relay_probe")
     add_files("tests/ice/turn_relay_probe.cpp")
     add_includedirs("src/api")
     add_packages("libnice")
+
+-- Spike: reproduce the static-content QP jump on the NVENC H.264 MFT by
+-- driving WmfVideoEncoder directly (motion vs sparse vs padded cadence).
+-- Not part of the default build; run xmake build minirtc_wmf_static_qp_spike.
+target("minirtc_wmf_static_qp_spike")
+    set_kind("binary")
+    set_default(false)
+    add_deps("media")
+    add_files("tests/wmf/static_qp_spike.cpp")
+    add_includedirs("src", "src/frame")
+    add_packages("spdlog")

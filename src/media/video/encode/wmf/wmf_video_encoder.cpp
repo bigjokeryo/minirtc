@@ -1209,16 +1209,31 @@ class WmfVideoEncoder::Impl : public WmfTransform {
         codec_ == VideoCodecType::H265 &&
         (config_.init_bitrate >= 3LL * opening_bitrate_ ||
          opening_bitrate_ >= 3LL * config_.init_bitrate);
+    // MFTs that refuse runtime buffer writes (NVIDIA desktop MFTs) keep the
+    // startup HRD allowance for the whole stream. The stream opens at the
+    // trickle bitrate of session start, so a large budget increase can only
+    // be admitted after a reopen rebuilds the buffer from the current
+    // bitrate. Writers that resize live (Quick Sync) never hit this.
+    const bool reopen_for_buffer =
+        !burst_control_.writes_enabled() &&
+        burst_control_.initial_confirmed() &&
+        config_.init_bitrate >= 3LL * opening_bitrate_ &&
+        clock_->CurrentTimeMs() - last_rate_restart_ms_ >= 2000;
+    if (reopen_for_buffer)
+      LOG_INFO("WMF encoder buffer reopen: opening_bps={} target_bps={}",
+               opening_bitrate_, config_.init_bitrate);
     const bool geometry_changed = raw.Width() != static_cast<uint32_t>(config_.init_width) ||
                                   raw.Height() != static_cast<uint32_t>(config_.init_height);
     const bool preparing = !geometry_changed && !reconfigure_ &&
         PrepareHevcRateChange(reopen_for_bitrate);
-    if (geometry_changed || reconfigure_ || (reopen_for_bitrate && !preparing)) {
+    if (geometry_changed || reconfigure_ ||
+        (reopen_for_bitrate && !preparing) || reopen_for_buffer) {
       config_.init_width = static_cast<int>(raw.Width());
       config_.init_height = static_cast<int>(raw.Height());
       HRESULT hr = Initialize();
       if (FAILED(hr)) return hr;
-      if (reopen_for_bitrate) last_rate_restart_ms_ = clock_->CurrentTimeMs();
+      if (reopen_for_bitrate || reopen_for_buffer)
+        last_rate_restart_ms_ = clock_->CurrentTimeMs();
     } else if (!preparing && encoder_ && (bitrate_restart || change_fps)) {
       const HRESULT restart_hr = RestartForRates(change_fps);
       if (restart_hr == S_OK) {
