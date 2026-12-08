@@ -1701,6 +1701,42 @@ void IceTransportController::MaybeDegradeResolutionOnEncodeTime(
   const bool sustained_high_encode_queue_drop =
       VideoAdaptationPolicy::IsFrameHealthPressureSustained(
           now_ms, context->high_encode_queue_drop_since_ms);
+  // INFO-level health snapshot every 2s: the DEBUG block below carries the
+  // decisive per-frame facts (QP, encoded/delta bytes), but production host
+  // logs run at INFO, so a static-content quality investigation starved
+  // without them.
+  if (encoded_frame_rate_window_updated &&
+      now_ms - context->last_health_info_log_ms >= 2000) {
+    context->last_health_info_log_ms = now_ms;
+    LOG_INFO(
+        "Video frame health: channel={} encoded_fps={} capture_fps={} "
+        "resolution={}x{} qp={} normalized_qp_ewma={} "
+        "encoder_target_bps={} applied_target_bps={} media_budget_bps={} "
+        "encoded_bps={} max_frame_bytes={} max_delta_frame_bytes={} "
+        "max_keyframe_bytes={} delay_avg_ms={} delay_p95_ms={} "
+        "pacer_reject_percent={} encoder_utilization={} "
+        "rate_dropped_total={} cwnd_dropped_total={} applied_input_fps={} "
+        "pacer_queue_ms={}",
+        channel_name, context->measured_encoded_frame_rate,
+        context->measured_capture_input_frame_rate, encoded_frame.EncodedWidth(),
+        encoded_frame.EncodedHeight(),
+        context->last_encoder_quality_stats.qp, context->normalized_qp_ewma,
+        context->video_rate_control.encoder_target_bps(),
+        context->applied_target_bitrate.value_or(0),
+        context->video_rate_control.target_bitrate_bps(),
+        context->video_rate_control.encoded_bitrate_bps(now_ms),
+        context->video_rate_control.max_frame_bytes(now_ms),
+        context->video_rate_control.max_delta_frame_bytes(now_ms),
+        context->video_rate_control.max_keyframe_bytes(now_ms),
+        context->average_encode_queue_delay_ms,
+        context->p95_encode_queue_delay_ms,
+        context->measured_pacer_rejection_percent,
+        context->video_rate_control.encoder_utilization(),
+        context->video_rate_control.rate_dropped_frames(),
+        context->video_rate_control.cwnd_dropped_frames(),
+        context->applied_input_frame_rate,
+        paced_sender_ ? paced_sender_->ExpectedQueueTime().ms() : 0);
+  }
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
   if (encoded_frame_rate_window_updated &&
       get_logger()->should_log(spdlog::level::debug)) {

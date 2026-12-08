@@ -356,6 +356,7 @@ class IceTransportController
     int64_t encoded_frame_rate_healthy_since_ms = 0;
     int64_t upgrade_frame_rate_healthy_since_ms = 0;
     std::array<int, 3> encoded_frame_rate_windows{};
+    int64_t last_health_info_log_ms = -1;
     size_t encoded_frame_rate_valid_window_count = 0;
     std::atomic<uint64_t> capture_input_frame_total{0};
     std::atomic<uint64_t> pacer_rejected_frame_total{0};
