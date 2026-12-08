@@ -207,8 +207,14 @@ class WmfEncoderBurstControl {
 
  private:
   std::optional<Request> MakeRequest(int bitrate_bps, int ms) const {
+    // The old 128 KiB ceiling made the HRD buffer ~10 ms at 100 Mbps, so the
+    // MFT rate controller crushed every static-content IDR/keyframe to QP 50
+    // (production: 149 KB keyframe at QP 50 on a 46 Mbps link) and the video
+    // turned blurry ~2 s after the screen stopped moving. High-detail 4K
+    // intra frames need several MB; keep a generous sanity ceiling and let
+    // bitrate x duration size the buffer.
     uint64_t bytes = std::clamp<int64_t>(
-        int64_t(bitrate_bps) * ms / 8000, 4096, 128 * 1024);
+        int64_t(bitrate_bps) * ms / 8000, 4096, 8 * 1024 * 1024);
     if (range_) {
       const auto& r = *range_;
       bytes = std::clamp<uint64_t>(bytes, r.minimum, r.maximum);
