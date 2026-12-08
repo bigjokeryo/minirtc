@@ -4622,6 +4622,17 @@ void IceTransportController::UpdateFecProtection() {
       if (static_budget_hold_until_ms_ > now_ms)
         video_budget = std::max<int64_t>(video_budget, hold_bps);
     }
+    // Keep the pacer drain in step with any budget the allocation raised
+    // above the GCC estimate (static-budget hold, user-limit floor). Without
+    // this, a motion burst after a quiet period is encoded at the held rate
+    // but drained at the collapsed GCC pacing rate, and the pacer queue
+    // turns into the reported 300-500 ms input latency.
+    const int64_t gcc_video_budget =
+        std::max<int64_t>(0, target_bitrate_ - other);
+    if (controller_) {
+      controller_->SetPacingFloor(DataRate::BitsPerSec(
+          video_budget > gcc_video_budget ? video_budget + other : 0));
+    }
     const int64_t share = video_budget / std::max(1, videos);
     for (const auto &item : stream_senders_) {
       const auto &c = item.second;

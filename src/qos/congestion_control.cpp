@@ -133,6 +133,7 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
   outstanding_data_ = DataSize::Zero();
   current_data_window_.reset();
   encoding_rate_ratio_ = 1.0;
+  pacing_floor_rate_ = DataRate::Zero();
   TargetRateConstraints constraints;
   constraints.at_time = at_time;
   constraints.min_data_rate = min_data_rate_;
@@ -276,6 +277,10 @@ void CongestionControl::OnProbeAborted(int cluster_id, Timestamp at_time,
 void CongestionControl::OnVideoSendPaused(bool paused, Timestamp /*at_time*/) {
   probe_controller_->OnVideoSendPaused(paused);
   if (paused) pending_relay_probe_.reset();
+}
+
+void CongestionControl::SetPacingFloor(DataRate rate) {
+  pacing_floor_rate_ = rate;
 }
 
 void CongestionControl::SetMaxTotalAllocatedBitrate(DataRate bitrate) {
@@ -627,8 +632,16 @@ PacerConfig CongestionControl::GetPacingRates(Timestamp at_time) const {
   // estimator still reacts to the larger bursts, and the admission guard above
   // still bounds the queue when the path is genuinely saturated.
   const bool lan_direct_active = lan_low_latency_policy_.active();
+  // The static-budget hold raises the encoder target above the GCC estimate.
+  // The pacer must drain at the held rate too, otherwise a motion burst is
+  // queued behind a collapsed pacing rate and input latency climbs to
+  // hundreds of milliseconds until the estimate recovers.
+  const DataRate base_rate =
+      pacing_floor_rate_ > last_loss_based_target_rate_
+          ? pacing_floor_rate_
+          : last_loss_based_target_rate_;
   const DataRate pacing_rate = LanLowLatencyPolicy::ComputePacingRate(
-      last_loss_based_target_rate_, kDefaultPaceMultiplier, lan_direct_active);
+      base_rate, kDefaultPaceMultiplier, lan_direct_active);
   const DataRate padding_rate =
       last_loss_base_state_ == LossBasedState::kIncreaseUsingPadding
           ? last_pushback_target_rate_

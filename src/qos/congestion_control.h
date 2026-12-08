@@ -46,6 +46,7 @@ class CongestionControl {
   void OnProbeAborted(int cluster_id, Timestamp at_time, const char* reason);
   void OnVideoSendPaused(bool paused, Timestamp at_time);
   void SetMaxTotalAllocatedBitrate(DataRate bitrate);
+  void SetPacingFloor(DataRate rate);
 
   NetworkControlUpdate SetRelayPath(bool relay_path, Timestamp at_time,
                                     bool route_changed = false,
@@ -98,6 +99,10 @@ class CongestionControl {
   std::deque<int64_t> feedback_max_rtts_;
 
   DataRate last_loss_based_target_rate_;
+  // Pacing floor for the desktop static-budget hold: when the hold raises the
+  // encoder target above the GCC estimate, the pacer must drain motion bursts
+  // at the held rate, not at the collapsed GCC estimate.
+  DataRate pacing_floor_rate_ = DataRate::Zero();
   DataRate last_pushback_target_rate_ = DataRate::Zero();
   DataRate last_stable_target_rate_ = DataRate::Zero();
   LossBasedState last_loss_base_state_ = LossBasedState::kDelayBasedEstimate;
