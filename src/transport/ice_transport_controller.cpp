@@ -4588,9 +4588,12 @@ void IceTransportController::UpdateFecProtection() {
       if (log && active) {
         LOG_INFO(
             "Video budget: stream={} gcc_bps={} limit_bps={} share_bps={} "
-            "media_bps={} rtt_ms={} queue_ms={} lan_direct={} freeze={}",
+            "media_bps={} rtt_ms={} queue_ms={} loss_pct={} feedback_pkts={} "
+            "lan_direct={} freeze={}",
             item.first, target_bitrate_, limit, share,
             config.media_bitrate_bps, rtt_ms, queue_ms,
+            int(network.feedback.loss_rate() * 1000.0f),
+            network.feedback.samples,
             controller_ && controller_->IsLanDirectLowLatencyActive(),
             c->freeze_resolution);
       }

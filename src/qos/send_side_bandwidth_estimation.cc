@@ -34,7 +34,11 @@ namespace {
 constexpr TimeDelta kBweIncreaseInterval = TimeDelta::Millis(1000);
 constexpr TimeDelta kBweDecreaseInterval = TimeDelta::Millis(300);
 constexpr TimeDelta kStartPhase = TimeDelta::Millis(2000);
-constexpr int kLimitNumPackets = 20;
+// Loss fraction for adaptation (and the static-content network-critical gate)
+// needs enough packets to be meaningful. At 20 packets one stray UDP drop
+// reads as 5% loss and crashes a healthy desktop session; 100 packets turn
+// that same drop into 1%.
+constexpr int kLimitNumPackets = 100;
 constexpr DataRate kDefaultMaxBitrate = DataRate::BitsPerSec(1000000000);
 constexpr TimeDelta kLowBitrateLogPeriod = TimeDelta::Millis(10000);
 constexpr TimeDelta kRtcEventLogPeriod = TimeDelta::Millis(5000);

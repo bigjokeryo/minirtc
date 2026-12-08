@@ -103,6 +103,11 @@ class LossBasedBweV2 {
     bool append_delay_based_estimate_candidate = true;
     bool append_upper_bound_candidate_in_alr = false;
     TimeDelta observation_duration_lower_bound = TimeDelta::Millis(250);
+    // An observation finalizes only once it carries at least this many packets.
+    // Low-rate screen content sends so few packets per feedback window that a
+    // single stray UDP drop reads as 5-10% loss; small observations must merge
+    // into the next window instead of poisoning the loss estimate.
+    int min_packets_per_observation = 100;
     int observation_window_size = 15;
     double sending_rate_smoothing_factor = 0.0;
     double instant_upper_bound_temporal_weight_factor = 0.9;

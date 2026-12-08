@@ -735,6 +735,13 @@ bool LossBasedBweV2::PushBackObservation(
       observation_duration < config_.observation_duration_lower_bound) {
     return false;
   }
+  // Thin traffic carries too little evidence to react on: a one-packet loss
+  // inside a few-dozen-packet window reads as a 5-10% loss rate and crashes
+  // the estimate on a healthy link. Keep accumulating into the same partial
+  // observation until it spans at least min_packets_per_observation packets.
+  if (partial_observation_.num_packets < config_.min_packets_per_observation) {
+    return false;
+  }
 
   last_send_time_most_recent_observation_ = last_send_time;
 
